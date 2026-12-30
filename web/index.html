@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IIM Kozhikode MLM &amp; SEM Studio</title>
+<meta name="description" content="Multilevel regression (HLM), confirmatory factor analysis and multilevel structural equation models in the browser. Developed by Prof. Sreejesh S., IIM Kozhikode.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 40 40%27%3E%3Crect width=%2740%27 height=%2740%27 rx=%278%27 fill=%27%23132a46%27/%3E%3Ccircle cx=%2714%27 cy=%2722%27 r=%278%27 fill=%27none%27 stroke=%27%23e2b13c%27 stroke-width=%272.4%27/%3E%3Ccircle cx=%2726%27 cy=%2722%27 r=%278%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%272.4%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">
+    <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="#d9aa48" stroke-width="2.2"/><circle cx="13.5" cy="22" r="7.5" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="26.5" cy="22" r="7.5" fill="none" stroke="#fff" stroke-width="1.8"/></svg>
+    <span><span class="t1">IIM Kozhikode MLM &amp; SEM Studio</span><span class="t2">Developed by Prof. Sreejesh S.</span></span>
+  </a>
+  <nav class="topnav" aria-label="Sections">
+    <a href="index.html" class="on">Home</a><a href="hlm.html">Multilevel regression</a><a href="sem.html">Multilevel SEM &amp; CFA</a><a href="cases.html">Cases</a>
+  </nav>
+</header>
+<section class="hero"><div class="in">
+  <div class="kicker" style="color:#e2b13c">IIM Kozhikode · Research methods</div>
+  <h1>Multilevel models, from data to a journal-style report</h1>
+  <p>Two tools that share one workflow and one look: multilevel regression for observed variables, and multilevel structural equation modelling for latent constructs. Everything runs in your browser; your data are never uploaded.</p>
+</div></section>
+<div class="wrap">
+  <div class="cards">
+    <div class="pcard">
+      <div class="kicker">Hierarchical linear models</div>
+      <h2>Multilevel regression (HLM)</h2>
+      <ul>
+        <li>Null model and ICC, then Level-1, Level-2, random-slope and cross-level interaction models</li>
+        <li>Group-mean centring, within, between and contextual effects, aggregation statistics (r<sub>wg</sub>, ICC(1), ICC(2))</li>
+        <li>Hypotheses with verdicts, simple slopes, diagnostics, influence analysis</li>
+        <li>APA report (Word and PDF), Excel tables and figures</li>
+      </ul>
+      <p class="muted" style="font-size:.88rem;margin-top:0">Python engine (statsmodels) in the browser · checked against R's lme4: 146 of 146 quantities agree.</p>
+      <div class="go"><a class="btn primary" href="hlm.html">Open multilevel regression</a></div>
+    </div>
+    <div class="pcard">
+      <div class="kicker">Latent variables</div>
+      <h2>Multilevel SEM &amp; CFA</h2>
+      <ul>
+        <li>Two-level CFA and SEM: separate within- and between-cluster models, equal loadings across levels</li>
+        <li>Multilevel mediation (2-1-1, 1-1-1, 2-2-1) and contextual effects</li>
+        <li>CFA with ω, α, AVE, HTMT and measurement invariance (configural → strict)</li>
+        <li>Path diagrams, written interpretation, HTML/PDF report, Excel tables, R script</li>
+      </ul>
+      <p class="muted" style="font-size:.88rem;margin-top:0">lavaan in R, compiled to WebAssembly (webR) · first visit downloads R (≈ 30 MB) · reference checks built in.</p>
+      <div class="go"><a class="btn primary" href="sem.html">Open multilevel SEM</a><a class="btn" href="sem.html#check">Check calculations</a></div>
+    </div>
+    <div class="pcard">
+      <div class="kicker">Teaching</div>
+      <h2>Case exercises</h2>
+      <ul>
+        <li><b>Classroom study</b>: teaching style and student performance (2,444 students, 100 classrooms)</li>
+        <li><b>Sahya FinServ</b>: confidence, coaching and branch performance (1,878 RMs, 120 branches), with HLM and multilevel SEM parts</li>
+      </ul>
+      <div class="go"><a class="btn primary" href="cases.html">Open the cases</a></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:22px">
+    <h3>Which analysis, where — and what still needs Mplus</h3>
+    <div class="tbl-wrap"><table class="t">
+      <thead><tr><th>Analysis</th><th>In this studio</th><th>Compared with Mplus</th></tr></thead>
+      <tbody>
+        <tr><td>Two-level random-intercept and random-slope models, cross-level interactions</td><td>Multilevel regression</td><td>Same model class (Mplus TYPE = TWOLEVEL RANDOM with observed variables)</td></tr>
+        <tr><td>Two-level CFA / SEM, within and between factors, equal loadings across levels</td><td>Multilevel SEM</td><td>Same model and estimators (ML, MLR) as Mplus TYPE = TWOLEVEL</td></tr>
+        <tr><td>Multilevel mediation and contextual effects in the latent framework</td><td>Multilevel SEM</td><td>Same; confidence intervals by the delta method (Mplus default)</td></tr>
+        <tr><td>CFA, reliability, validity, measurement invariance</td><td>Multilevel SEM (CFA mode)</td><td>Same; adds HTMT</td></tr>
+        <tr><td>Three-level models; cross-level moderation of latent paths (random slopes in SEM); two-level SEM with categorical items; Bayesian multilevel SEM</td><td>Not available</td><td>Mplus required</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <p class="foot">© 2026 IIM Kozhikode · IIM Kozhikode MLM &amp; SEM Studio, developed by Prof. Sreejesh S. · Statistical engines: statsmodels (Python), lavaan and semTools (R). Teaching datasets are fictional and simulated. Source code: see the GitHub repository.</p>
+</div>
+</body>
+</html>

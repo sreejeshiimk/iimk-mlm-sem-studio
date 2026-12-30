@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Case exercises · IIM Kozhikode MLM &amp; SEM Studio</title>
+<meta name="description" content="Datasets and case exercises for practising two-level multilevel modelling with the IIM Kozhikode MLM Engine.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 40 40%27%3E%3Crect width=%2740%27 height=%2740%27 rx=%278%27 fill=%27%23132a46%27/%3E%3Ccircle cx=%2714%27 cy=%2722%27 r=%278%27 fill=%27none%27 stroke=%27%23e2b13c%27 stroke-width=%272.4%27/%3E%3Ccircle cx=%2726%27 cy=%2722%27 r=%278%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%272.4%27/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7fa;color:#16202c;font:16px/1.6 "Source Sans 3","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+header{background:#132a46;color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header a{color:#fff;text-decoration:none;font-weight:600}
+header .sp{flex:1}
+header .btn{background:#e2b13c;color:#132a46;border-radius:999px;padding:6px 16px;font-size:.92rem}
+main{max-width:1000px;margin:0 auto;padding:30px 24px 60px}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;color:#132a46}
+h1{margin:.2rem 0 .3rem;font-size:1.9rem}
+.lead{color:#3d4a5a;max-width:760px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:22px}
+.card{background:#fff;border:1px solid #dde3ea;border-radius:12px;padding:22px 24px;box-shadow:0 1px 2px rgba(16,32,52,.06),0 4px 14px rgba(16,32,52,.05);display:flex;flex-direction:column}
+.card h2{font-size:1.2rem;margin:.2rem 0 .4rem}
+.tag{display:inline-block;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#EE4723}
+.meta{font-size:.88rem;color:#6b7686;margin:.3rem 0 .8rem}
+.card ul{padding-left:18px;margin:.2rem 0 1rem;font-size:.95rem}
+.links{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px}
+.links a{border:1px solid #c9d6e6;border-radius:8px;padding:6px 12px;text-decoration:none;color:#0054A5;font-weight:600;font-size:.9rem;background:#fafcfe}
+.links a.primary{background:#0054A5;color:#fff;border-color:#0054A5}
+.foot{color:#6b7686;font-size:.82rem;text-align:center;margin-top:34px}
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html">IIM Kozhikode MLM &amp; SEM Studio</a>
+  <span class="sp"></span>
+  <a href="hlm.html">Multilevel regression</a> <a href="sem.html">Multilevel SEM</a> <a class="btn" href="hlm.html">Open the HLM engine →</a>
+</header>
+<main>
+<div class="tag">Practice material</div>
+<h1>Case exercises</h1>
+<p class="lead">Two nested datasets for practising the full model-building sequence in the engine: null model, Level-1 and Level-2 predictors, random slopes and cross-level interactions. Download the data, open the engine and follow the case. All computation runs in your browser.</p>
+<div class="grid">
+  <div class="card">
+    <div class="tag">Case 1 · Worked example</div>
+    <h2>Teaching style and student performance</h2>
+    <div class="meta">2,444 students in 100 classrooms · single file</div>
+    <ul>
+      <li>Outcome: <b>Performance</b> (exam score)</li>
+      <li>Level 1: <b>Motivation</b></li>
+      <li>Level 2: <b>Teaching_Style</b> (Discussion / Lecture), also as a 0/1 code</li>
+      <li>Question: does teaching style change how much motivation pays off?</li>
+    </ul>
+    <div class="links">
+      <a href="data/classroom_teaching_style.xlsx" download>⬇ Excel</a>
+      <a href="data/classroom_teaching_style.csv" download>⬇ CSV</a>
+    </div>
+  </div>
+  <div class="card">
+    <div class="tag">Case 2 · Student exercise</div>
+    <h2>Confidence, Coaching and the Branch</h2>
+    <div class="meta">1,878 relationship managers in 120 branches of a fictional Kerala NBFC · two files</div>
+    <ul>
+      <li>Outcome: <b>Target_Achievement</b> (% of sales target)</li>
+      <li>Level 1: self-efficacy scale (4 items, one reversed), tenure, training hours, gender</li>
+      <li>Level 2: manager style, location, market potential, plus a coaching-climate scale to aggregate</li>
+      <li>Six stated hypotheses, a managerial decision and a memo</li>
+    </ul>
+    <div class="links">
+      <a class="primary" href="case-sahya.html">Read the case</a>
+      <a href="Sahya_FinServ_Case_Exercise.pdf" download>⬇ PDF (colour)</a>
+      <a href="Sahya_FinServ_Case_Exercise_BW.pdf" download>⬇ PDF (black and white)</a>
+      <a href="data/Sahya_FinServ_MLM_Data.xlsx" download>⬇ Excel</a>
+      <a href="data/sahya_rm_survey.csv" download>⬇ RM CSV</a>
+      <a href="data/sahya_branch_records.csv" download>⬇ Branch CSV</a>
+    </div>
+  </div>
+  <div class="card">
+    <div class="tag">Case 2, Part E · Multilevel SEM</div>
+    <h2>Coaching climate as a shared branch construct</h2>
+    <div class="meta">Same Sahya FinServ data · two-level SEM with latent factors at both levels</div>
+    <ul>
+      <li>Model self-efficacy (SE1–SE4r) and coaching climate (CC1–CC4) as factors <b>within</b> and <b>between</b> branches</li>
+      <li>Test cross-level invariance (equal loadings) and the contextual effect of branch-average confidence</li>
+      <li>Test 2-1-1 mediation: Coaching manager → branch coaching climate → target achievement</li>
+      <li>Compare with the HLM answers: what does the latent decomposition add?</li>
+    </ul>
+    <p style="font-size:.92rem;margin:.2rem 0 1rem"><b>Questions.</b> (1) How much of each item's variance lies between branches (ICC)? (2) Is the model admissible, and why are the between-level item residuals fixed at zero? (3) Is the within-branch effect of self-efficacy on target achievement different from the between-branch effect? (4) How large is the indirect effect of a coaching manager, and how does it compare with the HLM estimate of manager style? (5) Which conclusions would you report to the leadership team, and with what caveats about 120 branches?</p>
+    <div class="links">
+      <a class="primary" href="sem.html">Open Multilevel SEM</a>
+      <a href="data/sahya_rm_survey.csv" download>⬇ RM CSV</a>
+      <a href="data/sahya_branch_records.csv" download>⬇ Branch CSV</a>
+    </div>
+    <p class="meta" style="margin-top:.8rem">In the SEM page, “Sahya FinServ” loads both files and the teaching model in one click; build it yourself first from the Data page (reverse-code SE4 and CC3, create the Coaching indicator, rescale Target_Achievement ÷ 10).</p>
+  </div>
+</div>
+<p class="foot">© 2026 IIM Kozhikode · IIM Kozhikode MLM &amp; SEM Studio, developed by Prof. Sreejesh S.</p>
+</main>
+</body>
+</html>
