@@ -1,7 +1,7 @@
 """Writes tests/web/expected.json from the Python reference implementations (lavaan_syntax, pandas)."""
 import json, pathlib, numpy as np, pandas as pd
 from iimk_platform import lavaan_syntax as L
-from iimk_platform.examples import sahya_msem_model, sahya_msem_data, SE, CC
+from iimk_platform.examples import sahya_msem_model, sahya_msem_data, SE, CC, konkan_msem_spec, konkan_msem_data, konkan_raw
 OUT = pathlib.Path(__file__).with_name("expected.json")
 d = sahya_msem_data()
 cases = {
@@ -15,6 +15,7 @@ cases = {
   "missing_level": ("level: 1\n F =~ a + b + c", list("abc"), True),
   "level_in_cfa": ("level: 1\n F =~ a + b + c\nlevel: 2\n G =~ a + b + c", list("abc"), False),
   "sahya": (sahya_msem_model(), list(d.columns), True),
+  "konkan": (L.build_msem(konkan_msem_spec(4.2713)), list(konkan_msem_data().columns), True),
 }
 val = {k: L.validate_syntax(m, set(o), t) for k, (m, o, t) in cases.items()}
 g = d["Branch_ID"]
@@ -27,5 +28,9 @@ def icc1(y):
 json.dump({"cases": {k: [m, o, t] for k, (m, o, t) in cases.items()}, "valid": val, "sahya_model": sahya_msem_model(),
            "icc": {v: icc1(v) for v in ["SE1", "CC2", "Target", "Market_Potential"]},
            "sahya_cols": list(d.columns), "sahya_n": len(d),
-           "sahya_sum": {c: float(d[c].sum()) for c in ["SE4r", "CC3r", "Coaching", "Target", "Market_Potential"]}}, OUT.open("w"), indent=1)
+           "sahya_sum": {c: float(d[c].sum()) for c in ["SE4r", "CC3r", "Coaching", "Target", "Market_Potential"]},
+           "konkan_model": L.build_msem(konkan_msem_spec(4.2713)), "konkan_desc": L.defined_descriptions(konkan_msem_spec(4.2713)),
+           "konkan_wl_sd": float(konkan_raw()[1]["Workload_Pressure"].std()),
+           "konkan_sum": {c: float(konkan_msem_data()[c].sum()) for c in ["PS3r", "SL_c", "WL_c", "SLxWL"]},
+           "fmt_num": {str(v): L.fmt_num(v) for v in [4.2713, -4.2713, 10.0, 0.5, -0.0, 1e-05, -4.27134, 123456.789]}}, OUT.open("w"), indent=1)
 print("written", OUT)

@@ -114,6 +114,44 @@
     "Target"
    ],
    true
+  ],
+  "konkan": [
+   "level: 1\n    SCw =~ SC1 + L1_1*SC2 + L1_2*SC3 + L1_3*SC4\n    PSw =~ PS1 + L2_1*PS2 + L2_2*PS3r + L2_3*PS4\n    COBw =~ COB1 + L3_1*COB2 + L3_2*COB3 + L3_3*COB4\n    COBw ~ SCw + PSw\n    SCw ~~ PSw\nlevel: 2\n    SCb =~ SC1 + L1_1*SC2 + L1_2*SC3 + L1_3*SC4\n    PSb =~ PS1 + L2_1*PS2 + L2_2*PS3r + L2_3*PS4\n    COBb =~ COB1 + L3_1*COB2 + L3_2*COB3 + L3_3*COB4\n    SCb ~ a1b*SL_c + WL_c + mw1b*SLxWL\n    PSb ~ a2b*SL_c + WL_c + mw2b*SLxWL\n    COBb ~ b1b*SCb + b2b*PSb + SL_c\n    SCb ~~ PSb\n    SC1 ~~ 0*SC1\n    SC2 ~~ 0*SC2\n    SC3 ~~ 0*SC3\n    SC4 ~~ 0*SC4\n    PS1 ~~ 0*PS1\n    PS2 ~~ 0*PS2\n    PS3r ~~ 0*PS3r\n    PS4 ~~ 0*PS4\n    COB1 ~~ 0*COB1\n    COB2 ~~ 0*COB2\n    COB3 ~~ 0*COB3\n    COB4 ~~ 0*COB4\nindirect_b1 := a1b*b1b\nindirect_b2 := a2b*b2b\ntotal_indirect_b1 := a1b*b1b + a2b*b2b\ncontrast_b1_2 := a1b*b1b - a2b*b2b\nindex_modmed_b1 := mw1b*b1b\ncond_indirect_b1_1 := (a1b + mw1b*(-4.2713))*b1b\ncond_indirect_b1_2 := (a1b + mw1b*(4.2713))*b1b\nindex_modmed_b2 := mw2b*b2b\ncond_indirect_b2_1 := (a2b + mw2b*(-4.2713))*b2b\ncond_indirect_b2_2 := (a2b + mw2b*(4.2713))*b2b",
+   [
+    "Associate_ID",
+    "Store_ID",
+    "Gender",
+    "Age",
+    "Tenure_Months",
+    "Role",
+    "Shift",
+    "SC1",
+    "SC2",
+    "SC3",
+    "SC4",
+    "PS1",
+    "PS2",
+    "PS3",
+    "PS4",
+    "COB1",
+    "COB2",
+    "COB3",
+    "COB4",
+    "Region",
+    "Town",
+    "Format",
+    "Store_Age_Years",
+    "Sales_Area_sqft",
+    "Manager_Tenure_Years",
+    "Service_Leadership",
+    "Workload_Pressure",
+    "Mystery_Shopper_Score",
+    "SL_c",
+    "WL_c",
+    "SLxWL",
+    "PS3r"
+   ],
+   true
   ]
  },
  "valid": {
@@ -142,7 +180,8 @@
   "level_in_cfa": [
    "'level:' blocks are only allowed in the multilevel SEM module."
   ],
-  "sahya": []
+  "sahya": [],
+  "konkan": []
  },
  "sahya_model": "level: 1\n    SEw =~ SE1 + L1_1*SE2 + L1_2*SE3 + L1_3*SE4r\n    CCw =~ CC1 + L2_1*CC2 + L2_2*CC3r + L2_3*CC4\n    Target ~ bw1*SEw\n    SEw ~~ CCw\nlevel: 2\n    SEb =~ SE1 + L1_1*SE2 + L1_2*SE3 + L1_3*SE4r\n    CCb =~ CC1 + L2_1*CC2 + L2_2*CC3r + L2_3*CC4\n    Target ~ bb1*SEb + b1b*CCb\n    CCb ~ a1b*Coaching\n    SE1 ~~ 0*SE1\n    SE2 ~~ 0*SE2\n    SE3 ~~ 0*SE3\n    SE4r ~~ 0*SE4r\n    CC1 ~~ 0*CC1\n    CC2 ~~ 0*CC2\n    CC3r ~~ 0*CC3r\n    CC4 ~~ 0*CC4\ncontextual_1 := bb1 - bw1\nindirect_b1 := a1b*b1b",
  "icc": {
@@ -187,5 +226,35 @@
   "Coaching": 910.0,
   "Target": 17254.010000000002,
   "Market_Potential": 11929.2
+ },
+ "konkan_model": "level: 1\n    SCw =~ SC1 + L1_1*SC2 + L1_2*SC3 + L1_3*SC4\n    PSw =~ PS1 + L2_1*PS2 + L2_2*PS3r + L2_3*PS4\n    COBw =~ COB1 + L3_1*COB2 + L3_2*COB3 + L3_3*COB4\n    COBw ~ SCw + PSw\n    SCw ~~ PSw\nlevel: 2\n    SCb =~ SC1 + L1_1*SC2 + L1_2*SC3 + L1_3*SC4\n    PSb =~ PS1 + L2_1*PS2 + L2_2*PS3r + L2_3*PS4\n    COBb =~ COB1 + L3_1*COB2 + L3_2*COB3 + L3_3*COB4\n    SCb ~ a1b*SL_c + WL_c + mw1b*SLxWL\n    PSb ~ a2b*SL_c + WL_c + mw2b*SLxWL\n    COBb ~ b1b*SCb + b2b*PSb + SL_c\n    SCb ~~ PSb\n    SC1 ~~ 0*SC1\n    SC2 ~~ 0*SC2\n    SC3 ~~ 0*SC3\n    SC4 ~~ 0*SC4\n    PS1 ~~ 0*PS1\n    PS2 ~~ 0*PS2\n    PS3r ~~ 0*PS3r\n    PS4 ~~ 0*PS4\n    COB1 ~~ 0*COB1\n    COB2 ~~ 0*COB2\n    COB3 ~~ 0*COB3\n    COB4 ~~ 0*COB4\nindirect_b1 := a1b*b1b\nindirect_b2 := a2b*b2b\ntotal_indirect_b1 := a1b*b1b + a2b*b2b\ncontrast_b1_2 := a1b*b1b - a2b*b2b\nindex_modmed_b1 := mw1b*b1b\ncond_indirect_b1_1 := (a1b + mw1b*(-4.2713))*b1b\ncond_indirect_b1_2 := (a1b + mw1b*(4.2713))*b1b\nindex_modmed_b2 := mw2b*b2b\ncond_indirect_b2_1 := (a2b + mw2b*(-4.2713))*b2b\ncond_indirect_b2_2 := (a2b + mw2b*(4.2713))*b2b",
+ "konkan_desc": {
+  "indirect_b1": "Indirect effect SL_c \u2192 SCb \u2192 COBb (between)",
+  "indirect_b2": "Indirect effect SL_c \u2192 PSb \u2192 COBb (between)",
+  "total_indirect_b1": "Total indirect effect SL_c \u2192 COBb via SCb and PSb (between)",
+  "contrast_b1_2": "Contrast: indirect via SCb minus indirect via PSb",
+  "index_modmed_b1": "Index of moderated mediation (SLxWL) for SL_c \u2192 SCb \u2192 COBb",
+  "cond_indirect_b1_1": "Conditional indirect effect SL_c \u2192 SCb \u2192 COBb at moderator = -4.2713",
+  "cond_indirect_b1_2": "Conditional indirect effect SL_c \u2192 SCb \u2192 COBb at moderator = 4.2713",
+  "index_modmed_b2": "Index of moderated mediation (SLxWL) for SL_c \u2192 PSb \u2192 COBb",
+  "cond_indirect_b2_1": "Conditional indirect effect SL_c \u2192 PSb \u2192 COBb at moderator = -4.2713",
+  "cond_indirect_b2_2": "Conditional indirect effect SL_c \u2192 PSb \u2192 COBb at moderator = 4.2713"
+ },
+ "konkan_wl_sd": 4.271275527389036,
+ "konkan_sum": {
+  "PS3r": 12754.0,
+  "SL_c": -10.686666666667179,
+  "WL_c": -769.159999999994,
+  "SLxWL": -999.5129733333339
+ },
+ "fmt_num": {
+  "4.2713": "4.2713",
+  "-4.2713": "-4.2713",
+  "10.0": "10",
+  "0.5": "0.5",
+  "-0.0": "0",
+  "1e-05": "0",
+  "-4.27134": "-4.2713",
+  "123456.789": "123456.789"
  }
 }

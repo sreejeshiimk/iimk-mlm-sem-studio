@@ -39,4 +39,26 @@ assert.throws(() => C.mergeLevel2(t1, C.tableFromRows(["Branch_ID", "z"], [["BR0
 // 5. formatting and fit judgements
 assert.strictEqual(C.fmtP(0.0004), "< .001"); assert.strictEqual(C.fmtP(0.0456), ".046");
 assert.strictEqual(C.fmtR(0.5623), ".562"); assert.strictEqual(C.judge("cfi", 0.93), "acceptable"); assert.strictEqual(C.judge("srmr_between", 0.1), "acceptable"); ok();
+// 6. Konkan Fresh: moderated two-level mediation identical to Python (syntax, descriptions, preparation, numbers)
+const SC = ["SC1", "SC2", "SC3", "SC4"], PS = ["PS1", "PS2", "PS3r", "PS4"], COB = ["COB1", "COB2", "COB3", "COB4"];
+const ks = {
+  within: { factors: [{ name: "SCw", items: SC }, { name: "PSw", items: PS }, { name: "COBw", items: COB }], regressions: [["COBw", ["SCw", "PSw"]]], covariances: [["SCw", "PSw"]] },
+  between: { factors: [{ name: "SCb", items: SC }, { name: "PSb", items: PS }, { name: "COBb", items: COB }], regressions: [["SCb", ["SL_c", "WL_c", "SLxWL"]], ["PSb", ["SL_c", "WL_c", "SLxWL"]], ["COBb", ["SCb", "PSb", "SL_c"]]],
+    covariances: [["SCb", "PSb"]], zero_residuals: SC.concat(PS, COB) },
+  indirect: [["2", "SL_c", "SCb", "COBb"], ["2", "SL_c", "PSb", "COBb"]], equal_loadings: [["SCw", "SCb"], ["PSw", "PSb"], ["COBw", "COBb"]],
+  moderated: [["2", "SL_c", "SLxWL", "SCb", "COBb", [-4.2713, 4.2713]], ["2", "SL_c", "SLxWL", "PSb", "COBb", [-4.2713, 4.2713]]]
+};
+assert.strictEqual(C.buildMSEM(ks), E.konkan_model); ok();
+assert.deepStrictEqual(C.definedDescriptions(ks), E.konkan_desc); ok();
+for (const [k, v] of Object.entries(E.fmt_num)) { assert.strictEqual(C.fmtNum(Number(k)), v, "fmtNum " + k); ok(); }
+const k1 = C.parseDelimited(fs.readFileSync(path.join(D, "konkan_associates.csv"), "utf8")), k2 = C.parseDelimited(fs.readFileSync(path.join(D, "konkan_stores.csv"), "utf8"));
+const km = C.mergeLevel2(C.tableFromRows(k1.header, k1.rows), C.tableFromRows(k2.header, k2.rows), "Store_ID"); assert.strictEqual(km.unmatched, 0); ok();
+const kt = km.table, g2 = kt.cols.Store_ID;
+const sdW = (() => { const v = C.clusterValues(kt.cols.Workload_Pressure, g2); const m = v.reduce((a, b) => a + b, 0) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1)); })();
+assert(Math.abs(sdW - E.konkan_wl_sd) < 1e-9); ok();
+const slc = C.clusterLevelMean(kt.cols.Service_Leadership, g2), wlc = C.clusterLevelMean(kt.cols.Workload_Pressure, g2);
+const der = { PS3r: kt.cols.PS3.map(v => v === null ? null : 8 - v), SL_c: kt.cols.Service_Leadership.map(v => v - slc.mean), WL_c: kt.cols.Workload_Pressure.map(v => v - wlc.mean) };
+der.SLxWL = der.SL_c.map((v, i) => v * der.WL_c[i]);
+for (const [c, s] of Object.entries(E.konkan_sum)) { const js = der[c].reduce((a, b) => a + (b || 0), 0); assert(Math.abs(js - s) < 1e-6 * Math.max(1, Math.abs(s)), c + " " + js + " " + s); ok(); }
+assert.deepStrictEqual(C.validateSyntax(E.konkan_model, E.cases.konkan[1], true), []); ok();
 console.log(`sem_core: ${n} checks passed`);
