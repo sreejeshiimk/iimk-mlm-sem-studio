@@ -1,0 +1,41 @@
+{
+ "b0": 52.0,
+ "b_hours": 0.8,
+ "g_hours_support": 0.25,
+ "b_eng": 2.5,
+ "b_ses": 1.5,
+ "g_ach_resources": 1.2,
+ "g_eng_support": 0.3,
+ "var_u_ach": 9.0,
+ "var_v_ach": 16.0,
+ "var_s": 0.04,
+ "cov_u_s": 0.15,
+ "var_e_ach": 36.0,
+ "var_u_eng": 0.15,
+ "var_v_eng": 0.1,
+ "var_e_eng": 0.6,
+ "loadings": [
+  1.0,
+  0.9,
+  1.1,
+  0.8
+ ],
+ "item_resid": [
+  0.45,
+  0.55,
+  0.4,
+  0.6
+ ],
+ "item_means": [
+  4.2,
+  4.6,
+  4.0,
+  4.4
+ ],
+ "n_students": 7299,
+ "n_classes": 300,
+ "n_schools": 64,
+ "teacher_support_mean": 4.7556666666666665,
+ "school_resources_mean": 5.7296875,
+ "note": "Engagement items are rounded to 1\u20137, which attenuates loadings and the engagement effect slightly; random effects are draws, so sample values differ from population values."
+}
