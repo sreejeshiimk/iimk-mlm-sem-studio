@@ -1,0 +1,111 @@
+{
+ "group": "Branch_ID",
+ "outcome": "Target_Achievement",
+ "outcome_label": "Target achievement (%)",
+ "group_label": "Branch",
+ "l1": [
+  {
+   "name": "Self_Efficacy",
+   "kind": "continuous",
+   "center": "cwc",
+   "add_group_mean": true,
+   "label": "Self-efficacy"
+  },
+  {
+   "name": "Tenure_Months",
+   "kind": "continuous",
+   "center": "gmc",
+   "label": "Tenure (months)"
+  },
+  {
+   "name": "Training_Hours",
+   "kind": "continuous",
+   "center": "gmc",
+   "label": "Training hours"
+  },
+  {
+   "name": "Gender",
+   "kind": "categorical",
+   "reference": "Male",
+   "label": "Gender"
+  }
+ ],
+ "l2": [
+  {
+   "name": "Manager_Style",
+   "source": "group",
+   "column": "Manager_Style",
+   "kind": "categorical",
+   "reference": "Directive",
+   "label": "Manager style"
+  },
+  {
+   "name": "Location",
+   "source": "group",
+   "column": "Location",
+   "kind": "categorical",
+   "reference": "Semi-urban",
+   "label": "Location"
+  },
+  {
+   "name": "Market_Potential",
+   "source": "group",
+   "column": "Market_Potential",
+   "kind": "continuous",
+   "center": "gmc",
+   "label": "Market potential"
+  }
+ ],
+ "random_slopes": [
+  "Self_Efficacy"
+ ],
+ "cross_level": [
+  [
+   "Self_Efficacy",
+   "Manager_Style"
+  ]
+ ],
+ "bootstrap": 500,
+ "influence": true,
+ "hypotheses": [
+  {
+   "id": "H1",
+   "type": "l1",
+   "predictor": "Self_Efficacy",
+   "direction": "positive"
+  },
+  {
+   "id": "H2",
+   "type": "l2",
+   "predictor": "Manager_Style",
+   "level": "Coaching",
+   "direction": "positive"
+  },
+  {
+   "id": "H3",
+   "type": "between",
+   "predictor": "Self_Efficacy",
+   "direction": "positive"
+  },
+  {
+   "id": "H4",
+   "type": "slope_var",
+   "predictor": "Self_Efficacy"
+  },
+  {
+   "id": "H5",
+   "type": "cross",
+   "predictor": "Self_Efficacy",
+   "moderator": "Manager_Style",
+   "mod_level": "Coaching",
+   "direction": "positive"
+  },
+  {
+   "id": "H6",
+   "type": "l1",
+   "predictor": "Gender",
+   "level": "Female",
+   "direction": "nonzero"
+  }
+ ]
+}
