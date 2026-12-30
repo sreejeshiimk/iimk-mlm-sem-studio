@@ -3,7 +3,7 @@
    The R code is the same, unchanged, as the server edition (r/cfa.R, r/msem.R); r/common_web.R replaces only the file/exit plumbing.
    Nothing is uploaded: data stay in this tab. Every number shown comes from the R output object. */
 const C = window.SEMCORE;
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.3.0";
 const WEBR_URLS = ["https://webr.r-wasm.org/v0.6.1/webr.mjs", "https://webr.r-wasm.org/v0.6.0/webr.mjs"];   // pinned stable releases
 
 /* ============================================================== small DOM helpers */
@@ -58,9 +58,10 @@ const S = {
   result: null, resTab: "summary",
   busy: null,
   check: null,
+  hyp: [],
 };
 function blankLevel() { return { factors: [], regs: [], covs: [] }; }
-function blankMSEM() { return { within: blankLevel(), between: Object.assign(blankLevel(), { zero: [], zeroReason: "" }), equal: [], ctx: [], ind: [], estimator: "MLR", missing: "listwise" }; }
+function blankMSEM() { return { within: blankLevel(), between: Object.assign(blankLevel(), { zero: [], zeroReason: "" }), equal: [], ctx: [], ind: [], mod: [], mcReps: 20000, estimator: "MLR", missing: "listwise" }; }
 function blankCFA() { return { factors: [], rescov: [], estimator: "MLR", missing: "fiml", ordered: false, stdlv: false, group: "", invariance: false }; }
 
 /* ============================================================== R engine (webR) */
@@ -132,7 +133,7 @@ async function rDataset(name) {
 
 /* ============================================================== data */
 function setData(tab, name, note, cluster) {
-  S.tab = tab; S.dataName = name; S.dataNote = note || ""; S.log = []; S.result = null;
+  S.tab = tab; S.dataName = name; S.dataNote = note || ""; S.log = []; S.result = null; S.hyp = [];
   S.cluster = cluster && tab.names.includes(cluster) ? cluster : "";
   S.msem = blankMSEM(); S.cfa = blankCFA(); S.syn.msem = { edited: false, text: "" }; S.syn.cfa = { edited: false, text: "" };
 }
@@ -163,6 +164,24 @@ async function loadSahya() {
   derive("Coaching", () => t.cols.Manager_Style.map(v => v === null ? null : (v === "Coaching" ? 1 : 0)));
   derive("Target", () => t.cols.Target_Achievement.map(v => v === null ? null : v / 10));
   return t;
+}
+/* Konkan Fresh case: associate survey + supervisor ratings merged with store records. ready = also the case's preparation steps. */
+async function loadKonkan(ready) {
+  const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error("Could not load " + u); return r.text(); };
+  const [a, b] = await Promise.all([get("data/konkan_associates.csv"), get("data/konkan_stores.csv")]);
+  const p1 = C.parseDelimited(a), p2 = C.parseDelimited(b);
+  const m = C.mergeLevel2(C.tableFromRows(p1.header, p1.rows), C.tableFromRows(p2.header, p2.rows), "Store_ID");
+  const t = m.table, log = ["Merged konkan_stores.csv by Store_ID (many-to-one)."];
+  if (ready) {
+    const add = (name, vals) => { t.cols[name] = vals; t.types[name] = "num"; t.names.push(name); };
+    add("PS3r", t.cols.PS3.map(v => v === null ? null : 8 - v)); log.push("PS3r = 8 − PS3 (reverse-coded on a 1–7 scale)");
+    for (const [v, nm] of [["Service_Leadership", "SL_c"], ["Workload_Pressure", "WL_c"]]) {
+      const cm = C.clusterLevelMean(t.cols[v], t.cols.Store_ID);
+      add(nm, t.cols[v].map(x => x === null ? null : x - cm.mean)); log.push(`${nm} = ${v} − ${C.fmt(cm.mean, 4)} (mean over ${cm.J} stores)`);
+    }
+    add("SLxWL", t.cols.SL_c.map((x, i) => x === null || t.cols.WL_c[i] === null ? null : x * t.cols.WL_c[i])); log.push("SLxWL = SL_c × WL_c");
+  }
+  return { t, log };
 }
 function numericVars() { return S.tab ? S.tab.names.filter(n => S.tab.types[n] === "num" && n !== S.cluster) : []; }
 let L2CACHE = { key: "", set: new Set() };
@@ -206,7 +225,13 @@ function specMSEM() {
   const equal_loadings = eqPairs().filter(([a, b]) => M.equal.includes(a + "|" + b));
   const contextual = M.ctx.filter(c => c.w && c.b).map(c => { const [yw, xw] = c.w.split("|"); const [yb, xb] = c.b.split("|"); return [yw, xw, yb, xb]; });
   const indirect = M.ind.filter(r => r.x && r.m && r.y).map(r => [r.level, r.x, r.m, r.y]);
-  return { within, between, contextual, indirect, equal_loadings };
+  const moderated = (M.mod || []).filter(r => r.x && r.xw && r.m && r.y && r.values.length).map(r => [r.level, r.x, r.xw, r.m, r.y, r.values.slice()]);
+  return { within, between, contextual, indirect, equal_loadings, moderated };
+}
+function modValueLabels() {
+  const out = {}; let i = 0;
+  for (const r of (S.msem.mod || [])) { if (!(r.x && r.xw && r.m && r.y && r.values.length)) continue; i++; if (r.labels && r.labels.length === r.values.length && r.labels.every(Boolean)) out[i] = r.labels.slice(); }
+  return out;
 }
 function hasPath(level, y, x) { return level.regressions.some(([yy, xs]) => yy === y && xs.includes(x)); }
 /* Checks before running: problems block the run; notes are advice. */
@@ -232,6 +257,11 @@ function preChecks() {
       const L = lvl === "1" ? sp.within : sp.between;
       if (!hasPath(L, m, x) || !hasPath(L, y, m)) probs.push(`Indirect effect ${x} → ${m} → ${y}: add the regressions ${m} ~ ${x} and ${y} ~ ${m} at the ${lvl === "1" ? "within" : "between"} level first.`);
     }
+    for (const [lvl, x, xw, m, y] of sp.moderated) {
+      const L = lvl === "1" ? sp.within : sp.between;
+      if (!hasPath(L, m, x) || !hasPath(L, m, xw) || !hasPath(L, y, m)) probs.push(`Moderated mediation ${x} → ${m} → ${y}: add the regressions ${m} ~ ${x} + ${xw} and ${y} ~ ${m} at the ${lvl === "1" ? "within" : "between"} level first.`);
+    }
+    (S.msem.mod || []).forEach(r => { if (r.x && !r.values.length) probs.push(`Give at least one moderator value for ${r.x} → ${r.m} → ${r.y}.`); });
     if (sp.between.zero_residuals.length && !S.msem.between.zeroReason.trim()) probs.push("Give a reason for fixing between-level residual variances at zero (it is reported with the results).");
     const pairs = eqPairs();
     for (const [a, b] of pairs) if (!S.msem.equal.includes(a + "|" + b)) notes.push(`${a} and ${b} have the same indicators. Constraining their loadings to be equal (cross-level invariance) is usually needed before within and between effects are compared.`);
@@ -274,7 +304,7 @@ async function runModel() {
   let input, script;
   if (S.mode === "msem") {
     script = "msem.R";
-    input = { model: syntax, cluster: S.cluster, estimator: S.msem.estimator, missing: S.msem.missing };
+    input = { model: syntax, cluster: S.cluster, estimator: S.msem.estimator, missing: S.msem.missing, mc_reps: S.syn.msem.edited || /:=/.test(syntax) ? Number(S.msem.mcReps) || 0 : 0, mc_seed: 20261230 };
   } else {
     script = "cfa.R";
     const sp = specCFA();
@@ -293,10 +323,75 @@ async function runModel() {
     when: new Date().toISOString(), data_sha256: await sha256(csv), syntax_sha256: await sha256(syntax), versions: Object.assign({}, RT.versions),
     reasons: S.mode === "msem" ? (S.msem.between.zero.length ? { zero_residuals: S.msem.between.zeroReason } : {}) : { residual_covariances: S.cfa.rescov.filter(r => r.a && r.b).map(r => `${r.a} ~~ ${r.b}: ${r.reason}`) },
     log: S.log.slice(), edited: S.syn[S.mode].edited,
+    defined_labels: S.mode === "msem" && !S.syn.msem.edited ? C.definedDescriptions(specMSEM(), modValueLabels()) : {},
+    desc: describeUsed(cols),
   };
   S.resTab = "summary";
   if (out.status === "ok") { S.page = "results"; toast(`Model estimated in ${S.result.seconds.toFixed(1)} s.`, "ok"); }
   else toast("lavaan reported a problem: see below.", "bad", 6000);
+}
+
+/* descriptives of the analysed columns; Level-2 variables are described over clusters (each cluster once) */
+function describeUsed(cols) {
+  const out = [], l2 = level2Vars();
+  for (const c of cols) {
+    if (c === S.cluster || S.tab.types[c] !== "num") continue;
+    const isL2 = S.mode === "msem" && l2.has(c);
+    const d = C.describe(isL2 ? C.clusterValues(S.tab.cols[c], S.tab.cols[S.cluster]) : S.tab.cols[c]);
+    out.push({ name: c, level: isL2 ? 2 : 1, n: d.n, mean: d.mean, sd: d.sd, min: d.min, max: d.max });
+  }
+  return out;
+}
+
+/* ============================================================== hypotheses (evaluated against the estimates; never edited by the software) */
+function hypOptions(res) {
+  const o = res.out, opts = [];
+  o.params.filter(p => p.op === "~").forEach(p => opts.push([`~|${p.level ?? ""}|${p.lhs}|${p.rhs}`, `${p.level ? "Level " + p.level + ": " : ""}${p.rhs} → ${p.lhs}`]));
+  definedRows(res).forEach(d => opts.push([`:=|${d.name}`, d.label]));
+  return opts;
+}
+function hypEval(res, hy) {
+  const o = res.out;
+  if (!hy.param) return null;
+  const [op, ...rest] = hy.param.split("|");
+  let est, lo, hi, pv, how;
+  if (op === ":=") {
+    const d = definedRows(res).find(x => x.name === rest[0]); if (!d) return null;
+    est = d.p.est; lo = d.lo; hi = d.hi; pv = d.p.pvalue; how = d.mc ? "Monte Carlo 95% CI" : "95% CI";
+  } else {
+    const [lvl, lhs, rhs] = rest;
+    const p = o.params.find(x => x.op === "~" && x.lhs === lhs && x.rhs === rhs && String(x.level ?? "") === lvl); if (!p) return null;
+    est = p.est; lo = p["ci.lower"]; hi = p["ci.upper"]; pv = p.pvalue; how = "95% CI";
+  }
+  const ok = hy.dir === "+" ? lo > 0 : hy.dir === "-" ? hi < 0 : (lo > 0 || hi < 0);
+  return { est, lo, hi, pv, ok, evidence: `${apaN(est, 3)}, ${how} [${apaN(lo, 3)}, ${apaN(hi, 3)}]${pv !== null && pv !== undefined ? ", p " + (apaP(pv).startsWith("<") ? "" : "= ") + apaP(pv) : ""}` };
+}
+const KONKAN_HYP = () => [
+  { id: uid(), code: "H1", text: "Store service leadership is positively related to store service climate.", param: "~|2|SCb|SL_c", dir: "+" },
+  { id: uid(), code: "H2", text: "Store service leadership is positively related to store psychological safety.", param: "~|2|PSb|SL_c", dir: "+" },
+  { id: uid(), code: "H3", text: "Service climate mediates the relationship between service leadership and store customer-oriented behaviour.", param: ":=|indirect_b1", dir: "+" },
+  { id: uid(), code: "H4", text: "Psychological safety mediates the relationship between service leadership and store customer-oriented behaviour.", param: ":=|indirect_b2", dir: "+" },
+  { id: uid(), code: "H5a", text: "Workload pressure weakens the relationship between service leadership and service climate.", param: "~|2|SCb|SLxWL", dir: "-" },
+  { id: uid(), code: "H5b", text: "Workload pressure weakens the relationship between service leadership and psychological safety.", param: "~|2|PSb|SLxWL", dir: "-" },
+  { id: uid(), code: "H6a", text: "The indirect effect through service climate is weaker in stores with higher workload pressure (moderated mediation).", param: ":=|index_modmed_b1", dir: "-" },
+  { id: uid(), code: "H6b", text: "The indirect effect through psychological safety is weaker in stores with higher workload pressure (moderated mediation).", param: ":=|index_modmed_b2", dir: "-" },
+];
+function hypEditor(res) {
+  const opts = hypOptions(res), box = h("div", { class: "card" }, h("h3", {}, "Hypotheses"),
+    h("p", { class: "sub" }, "Link each hypothesis to the parameter that tests it and its expected sign. A hypothesis is marked supported when the 95% confidence interval (Monte Carlo for defined effects) excludes zero in the expected direction. The tests appear in the report."));
+  S.hyp.forEach((hy, i) => {
+    const ev = hypEval(res, hy);
+    box.append(h("div", { class: "pair-row six", style: "grid-template-columns:70px 2.4fr 1.6fr 90px 1.4fr 110px auto" },
+      h("label", { class: "f" }, "Label", h("input", { type: "text", value: hy.code, onchange: e => { hy.code = e.target.value; render(); } })),
+      h("label", { class: "f" }, "Statement", h("input", { type: "text", value: hy.text, onchange: e => { hy.text = e.target.value; render(); } })),
+      h("label", { class: "f" }, "Tested by", selectEl(opts, hy.param, v => { hy.param = v; render(); }, "— choose —")),
+      h("label", { class: "f" }, "Sign", selectEl([["+", "positive"], ["-", "negative"], ["0", "non-zero"]], hy.dir, v => { hy.dir = v; render(); })),
+      h("div", { class: "f" }, h("div", { class: "lab" }, "Estimate"), h("div", { style: "font-size:.86rem" }, ev ? ev.evidence : "—")),
+      h("div", {}, ev ? h("span", { class: "tag " + (ev.ok ? "good" : "poor") }, ev.ok ? "Supported" : "Not supported") : ""),
+      h("button", { class: "btn ghost small", onclick: () => { S.hyp.splice(i, 1); render(); } }, "Remove")));
+  });
+  box.append(h("button", { class: "btn small", onclick: () => { S.hyp.push({ id: uid(), code: "H" + (S.hyp.length + 1), text: "", param: "", dir: "+" }); render(); } }, "+ Add hypothesis"));
+  return box;
 }
 
 /* ============================================================== presets */
@@ -314,6 +409,25 @@ const SAHYA_SPEC = () => {
   m.ctx = [{ id: uid(), w: "Target|SEw", b: "Target|SEb" }];
   m.ind = [{ id: uid(), level: "2", x: "Coaching", m: "CCb", y: "Target" }];
   m.estimator = "MLR"; m.missing = "listwise";
+  return m;
+};
+const KONKAN_SPEC = (sd) => {
+  const SC = ["SC1", "SC2", "SC3", "SC4"], PS = ["PS1", "PS2", "PS3r", "PS4"], COB = ["COB1", "COB2", "COB3", "COB4"];
+  const m = blankMSEM();
+  m.within.factors = [{ id: uid(), name: "SCw", items: SC.slice() }, { id: uid(), name: "PSw", items: PS.slice() }, { id: uid(), name: "COBw", items: COB.slice() }];
+  m.within.regs = [{ id: uid(), y: "COBw", xs: ["SCw", "PSw"] }];
+  m.within.covs = [{ id: uid(), a: "SCw", b: "PSw" }];
+  m.between.factors = [{ id: uid(), name: "SCb", items: SC.slice() }, { id: uid(), name: "PSb", items: PS.slice() }, { id: uid(), name: "COBb", items: COB.slice() }];
+  m.between.regs = [{ id: uid(), y: "SCb", xs: ["SL_c", "WL_c", "SLxWL"] }, { id: uid(), y: "PSb", xs: ["SL_c", "WL_c", "SLxWL"] }, { id: uid(), y: "COBb", xs: ["SCb", "PSb", "SL_c"] }];
+  m.between.covs = [{ id: uid(), a: "SCb", b: "PSb" }];
+  m.between.zero = SC.concat(PS, COB);
+  m.between.zeroReason = "Store-level residual variances of the items were estimated at or slightly below zero; they are fixed at zero so that the store-level factors carry all shared store variance (a common, admissible specification with few items per factor).";
+  m.equal = ["SCw|SCb", "PSw|PSb", "COBw|COBb"];
+  m.ind = [{ id: uid(), level: "2", x: "SL_c", m: "SCb", y: "COBb" }, { id: uid(), level: "2", x: "SL_c", m: "PSb", y: "COBb" }];
+  const labs = ["low workload pressure (−1 SD)", "high workload pressure (+1 SD)"];
+  m.mod = [{ id: uid(), level: "2", x: "SL_c", xw: "SLxWL", m: "SCb", y: "COBb", values: [-sd, sd], labels: labs.slice() },
+           { id: uid(), level: "2", x: "SL_c", xw: "SLxWL", m: "PSb", y: "COBb", values: [-sd, sd], labels: labs.slice() }];
+  m.estimator = "MLR"; m.missing = "listwise"; m.mcReps = 20000;
   return m;
 };
 const DEMO_SPEC = () => {
@@ -336,6 +450,13 @@ async function preset(kind) {
     setData(await loadSahya(), "Sahya FinServ — RM survey merged with branch records (MSEM-ready)",
       "1,878 relationship managers (RMs) in 120 branches. Added for SEM: SE4r = 8 − SE4 and CC3r = 6 − CC3 (reverse-coded items), Coaching = 1 if the branch manager's style is Coaching, Target = Target_Achievement ÷ 10.", "Branch_ID");
     S.mode = "msem"; S.msem = SAHYA_SPEC();
+  } else if (kind === "konkan" || kind === "konkan_raw") {
+    const { t, log } = await loadKonkan(kind === "konkan");
+    setData(t, kind === "konkan" ? "Konkan Fresh — associates merged with store records (analysis-ready)" : "Konkan Fresh — associates merged with store records (raw)",
+      "2,870 store associates in 150 Konkan Fresh supermarkets (fictional, simulated). Associates rated service climate (SC) and psychological safety (PS); supervisors rated customer-oriented behaviour (COB). Store records add service leadership (SL), workload pressure (WL) and a mystery-shopper score.", "Store_ID");
+    S.log = log;
+    S.mode = "msem";
+    if (kind === "konkan") { const sd = C.describe(C.clusterValues(t.cols.Workload_Pressure, t.cols.Store_ID)).sd; S.msem = KONKAN_SPEC(sd); S.hyp = KONKAN_HYP(); }
   } else if (kind === "demo") {
     setData(await rDataset("Demo.twolevel"), "lavaan Demo.twolevel (tutorial data)", "2,500 simulated observations in 200 clusters, distributed with lavaan; used in the lavaan two-level SEM tutorial.", "cluster");
     S.mode = "msem"; S.msem = DEMO_SPEC();
@@ -427,6 +548,8 @@ function pData() {
     h("div", {}, h("div", { style: "font-weight:700;margin-bottom:8px" }, "…or open a teaching example"),
       h("div", { style: "display:flex;flex-direction:column;gap:8px" },
         h("button", { class: "btn", onclick: () => guard(() => preset("sahya")) }, "Sahya FinServ — branch coaching & RM performance (two-level SEM)"),
+        h("button", { class: "btn", onclick: () => guard(() => preset("konkan")) }, "Konkan Fresh — moderated two-level mediation (analysis-ready)"),
+        h("button", { class: "btn", onclick: () => guard(() => preset("konkan_raw")) }, "Konkan Fresh — raw (prepare it yourself)"),
         h("button", { class: "btn", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("demo")) }, "lavaan Demo.twolevel (two-level SEM tutorial)"),
         h("button", { class: "btn", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("hs")) }, "Holzinger & Swineford 1939 (CFA tutorial)")),
       h("p", { class: "muted", style: "font-size:.84rem;margin:.6rem 0 0" }, "Each example also loads a ready-made model on the Model page."))));
@@ -549,6 +672,39 @@ function pData() {
       tab.cols[nm] = tab.cols[sv].map(v => v === null ? null : v / sdiv); tab.types[nm] = "num"; tab.names.push(nm);
       S.log.push(`${nm} = ${sv} / ${sdiv}`); toast(`Created ${nm}.`, "ok");
     }) }, "Create rescaled column")));
+  let cv = nums[0] || "", chow = "grand", cname = cv ? cv + "_c" : "";
+  const cNameI = h("input", { type: "text", value: cname, onchange: e => (cname = e.target.value) });
+  c4.append(h("h4", {}, "Centre a variable"), h("p", { class: "muted", style: "margin:.1rem 0 .5rem;font-size:.86rem" },
+    "Centre a predictor and a moderator before forming their product. For a Level-2 variable use 'over clusters', which counts each cluster once (an individual-level grand mean would weight large clusters more)."),
+    h("div", { class: "grid g3" }, h("label", { class: "f" }, "Variable", selectEl(nums, cv, v => { cv = v; cNameI.value = v + "_c"; })),
+      h("label", { class: "f" }, "Centre at", selectEl([["grand", "Grand mean of all rows"], ["clusters", "Mean over clusters (Level-2 variable)"]], chow, v => (chow = v))),
+      h("label", { class: "f" }, "New column", cNameI)),
+    h("div", { style: "margin-top:8px" }, h("button", { class: "btn", onclick: () => guard(async () => {
+      const nm = cNameI.value.trim();
+      if (!C.isName(nm)) throw new Error("The new column name must start with a letter and use letters, digits, _ or . only.");
+      if (tab.names.includes(nm)) throw new Error(`A column called ${nm} already exists.`);
+      let mean, how;
+      if (chow === "clusters") {
+        if (!S.cluster) throw new Error("Choose the cluster identifier first (step 3).");
+        if (C.variesWithin(tab.cols[cv], tab.cols[S.cluster])) throw new Error(`${cv} varies within clusters, so it is not a Level-2 variable; centre it at the grand mean instead.`);
+        const r = C.clusterLevelMean(tab.cols[cv], tab.cols[S.cluster]); mean = r.mean; how = `mean over ${r.J} clusters`;
+      } else { const d = C.describe(tab.cols[cv]); mean = d.mean; how = `grand mean of ${d.n} rows`; }
+      tab.cols[nm] = tab.cols[cv].map(v => v === null ? null : v - mean); tab.types[nm] = "num"; tab.names.push(nm);
+      S.log.push(`${nm} = ${cv} − ${C.fmt(mean, 4)} (${how})`); toast(`Created ${nm}.`, "ok");
+    }) }, "Create centred column")));
+  let pa = nums[0] || "", pb = nums[1] || "";
+  const pNameI = h("input", { type: "text", value: pa && pb ? pa + "x" + pb : "" });
+  c4.append(h("h4", {}, "Product (interaction) term"),
+    h("div", { class: "grid g3" }, h("label", { class: "f" }, "First variable", selectEl(nums, pa, v => { pa = v; pNameI.value = pa + "x" + pb; })),
+      h("label", { class: "f" }, "Second variable", selectEl(nums, pb, v => { pb = v; pNameI.value = pa + "x" + pb; })), h("label", { class: "f" }, "New column", pNameI)),
+    h("div", { style: "margin-top:8px" }, h("button", { class: "btn", onclick: () => guard(async () => {
+      const nm = pNameI.value.trim();
+      if (!C.isName(nm)) throw new Error("The new column name must start with a letter and use letters, digits, _ or . only.");
+      if (tab.names.includes(nm)) throw new Error(`A column called ${nm} already exists.`);
+      if (pa === pb) throw new Error("Choose two different variables.");
+      tab.cols[nm] = tab.cols[pa].map((v, i) => v === null || tab.cols[pb][i] === null ? null : v * tab.cols[pb][i]); tab.types[nm] = "num"; tab.names.push(nm);
+      S.log.push(`${nm} = ${pa} × ${pb}`); toast(`Created ${nm}.`, "ok");
+    }) }, "Create product term")));
   if (S.log.length) c4.append(h("div", { class: "alert info", style: "margin-top:14px" }, h("b", {}, "Preparation log"), h("ul", {}, S.log.map(l => h("li", {}, l)))));
   w.append(c4);
 
@@ -606,6 +762,7 @@ function pModel() {
         h("button", { class: S.mode === "cfa" ? "on" : "", onclick: () => { S.mode = "cfa"; render(); } }, "CFA (one level)")),
       h("div", { class: "row" }, h("span", { class: "muted", style: "font-size:.85rem" }, "Ready-made:"),
         h("button", { class: "btn small", onclick: () => guard(() => preset("sahya")) }, "Sahya teaching model"),
+        h("button", { class: "btn small", onclick: () => guard(() => preset("konkan")) }, "Konkan Fresh case model"),
         h("button", { class: "btn small", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("demo")) }, "lavaan two-level example"),
         h("button", { class: "btn small", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("hs")) }, "Holzinger–Swineford CFA"))),
     h("p", { class: "muted", style: "margin:.7rem 0 0;font-size:.88rem" }, S.mode === "msem"
@@ -661,6 +818,32 @@ function msemBuilder(vars, l2) {
       h("button", { class: "btn ghost small", onclick: () => { M.ind.splice(i, 1); render(); } }, "Remove")));
   });
   cl.append(h("button", { class: "btn small", onclick: () => { M.ind.push({ id: uid(), level: "2", x: "", m: "", y: "" }); render(); } }, "+ Add indirect effect"));
+  cl.append(h("p", { class: "muted", style: "font-size:.84rem;margin:.4rem 0 0" }, "Two or more indirect effects with the same x and y at one level (parallel mediators) also get their total indirect effect and pairwise contrasts."));
+  M.mod = M.mod || [];
+  cl.append(h("h4", {}, "Moderated mediation (first stage)"), h("p", { class: "muted", style: "font-size:.86rem;margin:.1rem 0 .5rem" },
+    "A moderator w changes the x → m path. Create the product x × w on the Data page (centre x and w first; for Level-2 variables, centre over clusters) and add it as a predictor of m. ",
+    "The platform reports the index of moderated mediation, (x × w → m) × (m → y), and the conditional indirect effect at each moderator value you give (on the centred scale, e.g. −1 SD and +1 SD)."));
+  M.mod.forEach((r, i) => {
+    const nodes = r.level === "1" ? wNodes : bNodes;
+    const vi = h("input", { type: "text", value: r.values.map(v => C.fmtNum(v)).join(", "), onchange: e => {
+      const vals = e.target.value.replace(/−/g, "-").split(",").map(t => t.trim()).filter(Boolean).map(Number);
+      if (vals.some(v => !Number.isFinite(v))) { toast("Moderator values must be numbers separated by commas.", "bad"); return; }
+      r.values = vals; render(); } });
+    cl.append(h("div", { class: "pair-row six", style: "grid-template-columns:repeat(7,minmax(0,1fr)) auto" },
+      h("label", { class: "f" }, "Level", selectEl([["2", "Between"], ["1", "Within"]], r.level, v => { r.level = v; render(); })),
+      h("label", { class: "f" }, "x (cause)", selectEl(nodes, r.x, v => { r.x = v; render(); }, "—")),
+      h("label", { class: "f" }, "x × w (product)", selectEl(nodes, r.xw, v => { r.xw = v; render(); }, "—")),
+      h("label", { class: "f" }, "m (mediator)", selectEl(nodes, r.m, v => { r.m = v; render(); }, "—")),
+      h("label", { class: "f" }, "y (outcome)", selectEl(nodes, r.y, v => { r.y = v; render(); }, "—")),
+      h("label", { class: "f" }, "Moderator values", vi),
+      h("label", { class: "f" }, "Value labels (optional)", h("input", { type: "text", value: (r.labels || []).join(", "), placeholder: "low (−1 SD), high (+1 SD)", onchange: e => { r.labels = e.target.value.split(",").map(x => x.trim()).filter(Boolean); render(); } })),
+      h("button", { class: "btn ghost small", onclick: () => { M.mod.splice(i, 1); render(); } }, "Remove")));
+  });
+  cl.append(h("button", { class: "btn small", onclick: () => { M.mod.push({ id: uid(), level: "2", x: "", xw: "", m: "", y: "", values: [-1, 1], labels: [] }); render(); } }, "+ Add moderated mediation"));
+  cl.append(h("h4", {}, "Confidence intervals for indirect and conditional effects"),
+    h("label", { class: "f", style: "max-width:420px" }, "Monte Carlo draws (0 = delta method only; fixed seed 20261230)",
+      h("input", { type: "number", min: 0, max: 100000, step: 5000, value: M.mcReps ?? 20000, onchange: e => { M.mcReps = Math.max(0, Math.min(100000, Number(e.target.value) || 0)); } })),
+    h("p", { class: "muted", style: "font-size:.84rem;margin:.3rem 0 0" }, "Products of coefficients are not normally distributed; Monte Carlo intervals (semTools::monteCarloCI) are recommended for indirect effects (Preacher & Selig, 2012)."));
   cards.push(cl);
   cards.push(h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "⚙"), "Estimation"),
     h("div", { class: "grid g2" },
@@ -774,6 +957,24 @@ const SECTIONS = (latent) => [
 function latentSet(out) { return new Set(out.params.filter(p => p.op === "=~").map(p => p.lhs)); }
 function negVariances(out) { return out.params.filter(p => p.op === "~~" && p.lhs === p.rhs && p.est < 0); }
 
+/* ---------- defined (:=) parameters with descriptions and Monte Carlo intervals (mirrors sem_text.defined_table) */
+function definedKind(n) {
+  return /^contextual/.test(n) ? "contextual" : /^total_indirect/.test(n) ? "total" : /^contrast/.test(n) ? "contrast" : /^index_modmed/.test(n) ? "imm" : /^cond_indirect/.test(n) ? "cond" : /^indirect/.test(n) ? "indirect" : "other";
+}
+const KINDLAB = { contextual: "Contextual effect (between − within)", total: "Total indirect effect", contrast: "Contrast of indirect effects", imm: "Index of moderated mediation", cond: "Conditional indirect effect", indirect: "Indirect effect", other: "Defined parameter" };
+function definedRows(res) {
+  const o = res.out, labs = res.defined_labels || {};
+  const mc = new Map(((o.mc_ci && o.mc_ci.rows) || []).map(r => [r.name, r]));
+  return o.params.filter(p => p.op === ":=").map(p => {
+    const m = mc.get(p.lhs), kind = definedKind(p.lhs);
+    return { p, kind, name: p.lhs, label: labs[p.lhs] || KINDLAB[kind], mc: !!m, lo: m ? m["ci.lower"] : p["ci.lower"], hi: m ? m["ci.upper"] : p["ci.upper"] };
+  });
+}
+const DHEAD = ["Effect", "Estimate", "SE", "p", "Delta-method 95% CI", "Monte Carlo 95% CI"];
+function definedTableRows(res) {
+  return definedRows(res).map(d => [d.label, C.fmt(d.p.est), C.fmt(d.p.se), C.fmtP(d.p.pvalue), `[${C.fmt(d.p["ci.lower"])}, ${C.fmt(d.p["ci.upper"])}]`, d.mc ? h("b", {}, `[${C.fmt(d.lo)}, ${C.fmt(d.hi)}]`) : "—"]);
+}
+
 /* ---------- deterministic interpretation (all numbers come from the output) */
 function interpret(res) {
   const o = res.out, out = [];
@@ -799,13 +1000,22 @@ function interpret(res) {
     const s = regs.map(p => `${p.rhs} → ${p.lhs}: b = ${C.fmt(p.est)} (SE = ${C.fmt(p.se)}), p ${C.fmtP(p.pvalue).startsWith("<") ? "" : "= "}${C.fmtP(p.pvalue)}, β = ${C.fmtR(p["std.all"], 2)}${p.pvalue < 0.05 ? (p.est > 0 ? " — a significant positive effect" : " — a significant negative effect") : " — not statistically significant"}`);
     out.push(`${where}: ${s.join("; ")}.`);
   }
-  for (const p of o.params.filter(p => p.op === ":=")) {
-    const sig = p.pvalue < 0.05;
-    const ci = `95% CI [${C.fmt(p["ci.lower"])}, ${C.fmt(p["ci.upper"])}]`;
-    if (/^contextual_/.test(p.lhs)) out.push(`Contextual effect (${p.rhs}): ${C.fmt(p.est)} (SE = ${C.fmt(p.se)}), p ${C.fmtP(p.pvalue).startsWith("<") ? "" : "= "}${C.fmtP(p.pvalue)}, ${ci}. ${sig ? "The cluster average adds an effect beyond the individual's own standing." : "The cluster average adds no detectable effect beyond the individual's own standing."}`);
-    else if (/^indirect_/.test(p.lhs)) out.push(`Indirect effect (${p.rhs}): ${C.fmt(p.est)} (SE = ${C.fmt(p.se)}), p ${C.fmtP(p.pvalue).startsWith("<") ? "" : "= "}${C.fmtP(p.pvalue)}, ${ci}${sig ? " — the mediation path is significant" : " — the mediation path is not significant"}. The confidence interval uses the delta method (normal approximation), as Mplus does by default; for small samples a bootstrap or Monte Carlo interval is more accurate.`);
-    else out.push(`${p.lhs} = ${C.fmt(p.est)} (SE = ${C.fmt(p.se)}), p ${C.fmtP(p.pvalue).startsWith("<") ? "" : "= "}${C.fmtP(p.pvalue)}, ${ci}.`);
+  for (const d of definedRows(res)) {
+    const ci = `${d.mc ? "Monte Carlo" : "delta-method"} 95% CI [${C.fmt(d.lo)}, ${C.fmt(d.hi)}]`;
+    const ex = d.lo > 0 || d.hi < 0;
+    const p = d.p;
+    const stat = `${C.fmt(p.est)} (SE = ${C.fmt(p.se)}), ${ci}`;
+    if (d.kind === "contextual") out.push(`${d.label}: ${stat}. ${ex ? "The cluster average adds an effect beyond the individual's own standing." : "The cluster average adds no detectable effect beyond the individual's own standing."}`);
+    else if (d.kind === "indirect") out.push(`${d.label}: ${stat}${ex ? " — the interval excludes zero, so the mediation path is supported" : " — the interval includes zero, so mediation is not supported"}.`);
+    else if (d.kind === "total") out.push(`${d.label}: ${stat}${ex ? " — the mediators jointly carry a non-zero indirect effect" : " — no detectable joint indirect effect"}.`);
+    else if (d.kind === "contrast") out.push(`${d.label}: ${stat}${ex ? " — the two indirect effects differ in size" : " — the two indirect effects cannot be distinguished in size"}.`);
+    else if (d.kind === "imm") out.push(`${d.label}: ${stat}${ex ? ` — the indirect effect ${p.est < 0 ? "weakens" : "strengthens"} as the moderator increases (moderated mediation is supported)` : " — no evidence that the indirect effect depends on the moderator"}.`);
+    else if (d.kind === "cond") out.push(`${d.label}: ${stat}${ex ? " — significant at this moderator value" : " — not significant at this moderator value"}.`);
+    else out.push(`${d.label} (${p.rhs}): ${stat}.`);
   }
+  if (definedRows(res).some(d => d.kind !== "contextual")) out.push(definedRows(res).some(d => d.mc)
+    ? `Intervals for indirect and conditional effects are Monte Carlo intervals (${(o.mc_ci.reps || 0).toLocaleString("en")} draws, seed ${o.mc_ci.seed}; Preacher & Selig, 2012), which respect the skewed distribution of products of coefficients.`
+    : "Intervals use the delta method (normal approximation); Monte Carlo intervals are more accurate for products of coefficients — set Monte Carlo draws above 0 on the Model page.");
   const loads = o.params.filter(p => p.op === "=~" && p["std.all"] !== null);
   if (loads.length) {
     for (const L of lvls) {
@@ -941,7 +1151,8 @@ function pResults() {
     diagrams(res).forEach(svg => card.append(h("div", { class: "diagram", style: "margin-bottom:10px", html: svg })));
     card.append(h("h3", { style: "margin-top:16px" }, "Model fit"), table(["Index", "Value", "Guide", "Judgement"], fitRows(o.fit || {}), { num: [1] }));
     const defd = o.params.filter(p => p.op === ":=");
-    if (defd.length) card.append(h("h3", {}, "Contextual and indirect effects"), table(PHEAD, defd.map(p => paramRow(p)), { num: [1, 2, 3, 4, 6] }));
+    if (defd.length) card.append(h("h3", {}, "Contextual, indirect and conditional effects"), table(DHEAD, definedTableRows(res), { num: [1, 2, 3] }),
+      res.out.mc_ci ? h("p", { class: "muted", style: "font-size:.85rem" }, `Monte Carlo: ${res.out.mc_ci.reps.toLocaleString("en")} draws, seed ${res.out.mc_ci.seed}, semTools ${res.out.mc_ci.semtools_version}. Bold intervals are the recommended ones for products of coefficients.`) : null);
   } else if (S.resTab === "params") {
     const lv = twoLevel ? [1, 2] : [null];
     const groups = [...new Set(o.params.map(p => p.group).filter(g => g !== undefined && g !== null && g !== 0))];
@@ -1035,6 +1246,108 @@ lavInspect(fit, "post.check")   # admissibility
 ${res.mode === "msem" ? 'lavInspect(fit, "icc")' : "compRelSEM(fit); AVE(fit); htmt(model, data = d)"}
 `;
 }
+/* ---------- publication-style (APA 7) report for two-level SEM: every number is read from the lavaan output */
+function withinOmega(o) {
+  const out = [];
+  const facs = [...new Set(o.params.filter(p => p.op === "=~" && p.level === 1).map(p => p.lhs))];
+  for (const f of facs) {
+    const ld = o.params.filter(p => p.op === "=~" && p.level === 1 && p.lhs === f);
+    const psi = o.params.find(p => p.op === "~~" && p.level === 1 && p.lhs === f && p.rhs === f);
+    const th = ld.map(l => o.params.find(p => p.op === "~~" && p.level === 1 && p.lhs === l.rhs && p.rhs === l.rhs));
+    if (!psi || th.some(t => !t)) continue;
+    const sl = ld.reduce((a, l) => a + l.est, 0), num = sl * sl * psi.est, den = num + th.reduce((a, t) => a + t.est, 0);
+    const corr = o.params.some(p => p.op === "~~" && p.level === 1 && p.lhs !== p.rhs && ld.some(l => l.rhs === p.lhs) && ld.some(l => l.rhs === p.rhs));
+    out.push({ factor: f, omega: num / den, k: ld.length, corr });
+  }
+  return out;
+}
+function apaP(pv) { if (pv === null || pv === undefined) return "—"; return pv < .001 ? "< .001" : C.fmtP(pv); }
+function apaN(v, d = 2) { if (v === null || v === undefined || !Number.isFinite(v)) return "—"; const t = v.toFixed(d); return t.replace(/^(-?)0\./, "$1.").replace("-", "−"); }
+function pubReportMSEM(res) {
+  const o = res.out, f = o.fit || {}, cs = o.cluster_size || {};
+  const T = (head, rows, num, cap, note) => `<table><caption><b>${esc(cap.split("|")[0])}</b><br><i>${esc(cap.split("|")[1] || "")}</i></caption><thead><tr>${head.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => r.__sec ? `<tr class="sec"><td colspan="${head.length}">${esc(r.__sec)}</td></tr>` : `<tr>${r.map((c, i) => `<td${num.includes(i) ? ' class="n"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>${note ? `<p class="note"><i>Note.</i> ${note}</p>` : ""}`;
+  let tn = 1;
+  const robust = f["chisq.scaled"] !== undefined && f["chisq.scaled"] !== null;
+  const chi = robust ? f["chisq.scaled"] : f.chisq, df = robust ? (f["df.scaled"] ?? f.df) : f.df, pchi = robust ? f["pvalue.scaled"] : f.pvalue;
+  const cfi = f["cfi.robust"] ?? f.cfi, tli = f["tli.robust"] ?? f.tli, rmsea = f["rmsea.robust"] ?? f.rmsea;
+  const loads = o.params.filter(p => p.op === "=~");
+  const facW = [...new Set(loads.filter(p => p.level === 1).map(p => p.lhs))], facB = [...new Set(loads.filter(p => p.level === 2).map(p => p.lhs))];
+  const om = withinOmega(o);
+  const regs = o.params.filter(p => p.op === "~");
+  const dr = definedRows(res);
+  const hyps = (S.hyp || []).filter(hy => hy.param).map(hy => Object.assign({}, hy, { ev: hypEval(res, hy) })).filter(hy => hy.ev);
+  const est = o.estimator === "MLR" ? "robust maximum likelihood (MLR), which gives Huber–White standard errors and a Yuan–Bentler scaled χ²" : "maximum likelihood (ML)";
+  const sv = (p) => `<i>b</i> = ${apaN(p.est, 3)}, <i>SE</i> = ${apaN(p.se, 3)}, <i>p</i> ${apaP(p.pvalue).startsWith("<") ? "" : "= "}${apaP(p.pvalue)}, β = ${apaN(p["std.all"], 2)}`;
+  const dv = (d) => `${apaN(d.p.est, 3)}, ${d.mc ? "Monte Carlo " : ""}95% CI [${apaN(d.lo, 3)}, ${apaN(d.hi, 3)}]`;
+  // ---------- Method
+  let b = `<h1>${esc(res.title || "Two-level structural equation model")}</h1>
+<p class="meta">${esc(res.dataName)} · analysed ${new Date(res.when).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · IIM Kozhikode MLM &amp; SEM Studio ${APP_VERSION}</p>
+<h2>Method</h2><h3>Participants and data structure</h3>
+<p>The analysis used ${Number(o.nobs).toLocaleString("en")} individuals nested in ${o.nclusters} clusters (cluster identifier: ${esc(res.input.cluster)}; cluster size ${cs.min ?? "—"}–${cs.max ?? "—"}, <i>M</i> = ${apaN(cs.mean, 1)}).${res.n_rows > o.nobs ? ` Of ${res.n_rows.toLocaleString("en")} rows, ${(res.n_rows - o.nobs).toLocaleString("en")} with missing values on model variables were excluded (${o.missing === "ml" ? "full-information maximum likelihood was used for the remaining missing values" : "listwise deletion"}).` : ""}</p>
+<h3>Measures</h3><p>${facW.map(fw => { const it = loads.filter(p => p.level === 1 && p.lhs === fw).map(p => p.rhs); return `${esc(fw.replace(/w$/, ""))} was measured with ${it.length} indicators (${esc(it.join(", "))})`; }).join("; ")}. Descriptive statistics and intraclass correlations (ICC) are in Table ${tn}.${res.log && res.log.length ? ` Data preparation: ${esc(res.log.map(l => l.replace(/\.$/, "")).join("; "))}.` : ""}</p>
+<h3>Analytic strategy</h3><p>A two-level structural equation model (latent decomposition; Preacher et al., 2010) was estimated in lavaan ${esc(o.lavaan_version)} (Rosseel, 2012) with ${est}. Each indicator was decomposed into a within-cluster and a between-cluster component, with a measurement and structural model at each level.`;
+  if (res.syntax.includes("L1_1*")) b += " Factor loadings were constrained to equality across levels (cross-level invariance), which places the within and between factors on a common metric.";
+  if (res.reasons.zero_residuals) b += ` Between-level residual variances of the indicators were fixed at zero: ${esc(res.reasons.zero_residuals)}`;
+  if (dr.some(d => d.kind !== "contextual")) b += ` Indirect effects were defined as products of path coefficients${dr.some(d => d.kind === "imm") ? "; moderated mediation was tested with the index of moderated mediation (Hayes, 2015), the product of the interaction path and the mediator–outcome path, and conditional indirect effects were computed at chosen values of the moderator" : ""}. ${o.mc_ci ? `Confidence intervals for these effects are Monte Carlo intervals (${o.mc_ci.reps.toLocaleString("en")} draws, seed ${o.mc_ci.seed}; semTools ${esc(o.mc_ci.semtools_version)}; Preacher &amp; Selig, 2012), because products of coefficients are not normally distributed.` : "Confidence intervals use the delta method."}`;
+  b += ` Model fit was judged with conventional guidelines (CFI and TLI ≥ .95, RMSEA ≤ .06, SRMR ≤ .08; Hu &amp; Bentler, 1999).</p>`;
+  // ---------- Results
+  b += `<h2>Results</h2><h3>Measurement model and fit</h3><p>The model ${{ good: "fitted the data well", acceptable: "fitted the data acceptably", poor: "fitted the data poorly" }[headlineFit(f).overall] || "was estimated"}: ${robust ? "scaled " : ""}χ²(${apaN(df, 0)}) = ${apaN(chi, 2)}, <i>p</i> ${apaP(pchi).startsWith("<") ? "" : "= "}${apaP(pchi)}; CFI = ${apaN(cfi, 3)}; TLI = ${apaN(tli, 3)}; RMSEA = ${apaN(rmsea, 3)}; SRMR<sub>within</sub> = ${apaN(f.srmr_within, 3)}; SRMR<sub>between</sub> = ${apaN(f.srmr_between, 3)} (Table ${tn + 1}).`;
+  const sl1 = loads.filter(p => p.level === 1).map(p => p["std.all"]);
+  if (sl1.length) b += ` Standardised within-level loadings ranged from ${apaN(Math.min(...sl1))} to ${apaN(Math.max(...sl1))} (Table ${tn + 2})${om.length ? `; within-level composite reliability (ω) was ${om.map(x => `${esc(x.factor)} ${apaN(x.omega)}`).join(", ")}` : ""}.`;
+  if (!o.admissible) b += " <b>The solution was not admissible; estimates should not be interpreted.</b>";
+  const icc = o.icc ? Object.values(o.icc).filter(v => v !== null) : [];
+  if (icc.length) b += ` Item ICCs ranged from ${apaN(Math.min(...icc))} to ${apaN(Math.max(...icc))}, so ${apaN(Math.min(...icc) * 100, 0)}–${apaN(Math.max(...icc) * 100, 0)}% of item variance lay between clusters, supporting a two-level analysis.`;
+  b += `</p><h3>Structural model</h3><p>`;
+  for (const L of [1, 2]) {
+    const rs = regs.filter(p => p.level === L); if (!rs.length) continue;
+    b += `${L === 1 ? "Within clusters" : "Between clusters"}, ${rs.map(p => `${esc(p.rhs)} → ${esc(p.lhs)} (${sv(p)})`).join("; ")}. `;
+  }
+  b += `Table ${tn + 3} lists all paths.</p>`;
+  if (dr.length) {
+    b += `<h3>Indirect, conditional and moderated effects</h3><p>`;
+    b += dr.map(d => `${esc(d.label)}: ${dv(d)}${(d.lo > 0 || d.hi < 0) ? "" : " (interval includes zero)"}.`).join(" ");
+    b += ` (Table ${tn + 4}).</p>`;
+  }
+  if (hyps.length) {
+    b += `<h3>Hypothesis tests</h3><p>${hyps.filter(x => x.ev.ok).length} of ${hyps.length} hypotheses were supported (Table ${tn + 5}). ` +
+      hyps.map(x => `${esc(x.code)} was ${x.ev.ok ? "supported" : "not supported"} (${x.ev.evidence}).`).join(" ") + `</p>`;
+  }
+  b += `<p class="note">These are associations in observational data and do not by themselves establish causal effects.</p>`;
+  if ((o.warnings || []).length) b += `<div class="warn"><b>Messages from lavaan:</b><ul>${o.warnings.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+  // ---------- Tables
+  b += `<h2 class="pb">Tables</h2>`;
+  const desc = res.desc || [];
+  b += T(["Variable", "Level", "N", "M", "SD", "Min", "Max", "ICC"], desc.map(d => [d.name, d.level === 2 ? "2" : "1", String(d.n), apaN(d.mean, 2), apaN(d.sd, 2), apaN(d.min, 2), apaN(d.max, 2), d.level === 2 ? "—" : apaN(o.icc ? o.icc[d.name] : null, 2)]), [2, 3, 4, 5, 6, 7],
+    `Table ${tn++}|Descriptive Statistics and Intraclass Correlations`, "Level-2 variables are described over clusters (each cluster counted once). ICC = share of an indicator's variance between clusters, from the two-level model.");
+  b += T(["χ²", "df", "p", "CFI", "TLI", "RMSEA", "SRMR within", "SRMR between", "AIC", "BIC"], [[apaN(chi, 2), apaN(df, 0), apaP(pchi), apaN(cfi, 3), apaN(tli, 3), apaN(rmsea, 3), apaN(f.srmr_within, 3), apaN(f.srmr_between, 3), apaN(f.aic, 1), apaN(f.bic, 1)]], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    `Table ${tn++}|Model Fit`, robust ? "χ² is the Yuan–Bentler scaled statistic; CFI, TLI and RMSEA are the robust versions (Brosseau-Liard &amp; Savalei, 2014)." : "");
+  const items = [...new Set(loads.filter(p => p.level === 1).map(p => p.rhs))];
+  const mrow = it => { const w = loads.find(p => p.level === 1 && p.rhs === it), bb = loads.find(p => p.level === 2 && p.rhs === it); return [it, w ? w.lhs : "", w ? apaN(w.est, 3) : "—", w ? (isFixed(w) ? "1 (fixed)" : apaN(w.se, 3)) : "—", w ? apaN(w["std.all"], 2) : "—", bb ? bb.lhs : "", bb ? apaN(bb["std.all"], 2) : "—"]; };
+  b += T(["Indicator", "Within factor", "λ", "SE", "λ std.", "Between factor", "λ std."], items.map(mrow), [2, 3, 4, 6],
+    `Table ${tn++}|Measurement Model: Factor Loadings at Each Level`, `λ = unstandardised loading${res.syntax.includes("L1_1*") ? " (equal at both levels)" : ""}; std. = completely standardised. ${om.length ? "Within-level ω: " + om.map(x => `${esc(x.factor)} = ${apaN(x.omega)}`).join(", ") + "." : ""}${res.reasons.zero_residuals ? " Between-level standardised loadings equal 1 because the between-level item residual variances are fixed at zero." : ""}`);
+  const prow = p => [`${p.rhs} → ${p.lhs}`, apaN(p.est, 3), apaN(p.se, 3), apaN(p.z, 2), apaP(p.pvalue), `[${apaN(p["ci.lower"], 3)}, ${apaN(p["ci.upper"], 3)}]`, apaN(p["std.all"], 2)];
+  const srows = []; for (const L of [1, 2]) { const rs = regs.filter(p => p.level === L); if (rs.length) { srows.push({ __sec: L === 1 ? "Within level (Level 1)" : "Between level (Level 2)" }); rs.forEach(p => srows.push(prow(p))); } }
+  const covs = o.params.filter(p => p.op === "~~" && p.lhs !== p.rhs && [...facW, ...facB].includes(p.lhs) && [...facW, ...facB].includes(p.rhs));
+  if (covs.length) { srows.push({ __sec: "Factor correlations (residual)" }); covs.forEach(p => srows.push([`${p.lhs} ↔ ${p.rhs} (L${p.level})`, apaN(p.est, 3), apaN(p.se, 3), apaN(p.z, 2), apaP(p.pvalue), `[${apaN(p["ci.lower"], 3)}, ${apaN(p["ci.upper"], 3)}]`, apaN(p["std.all"], 2)])); }
+  const r2 = []; if (o.r2) Object.entries(o.r2).forEach(([blk, v], i) => Object.entries(v).forEach(([k, x]) => { if ([...facW, ...facB].includes(k)) r2.push(`${k} ${apaN(x, 2)}`); }));
+  b += T(["Path", "b", "SE", "z", "p", "95% CI", "β"], srows, [1, 2, 3, 4, 5, 6], `Table ${tn++}|Structural Paths`, `b = unstandardised coefficient; β = completely standardised.${r2.length ? " R² of the endogenous factors: " + r2.join(", ") + "." : ""}`);
+  if (dr.length) b += T(["Effect", "Estimate", "SE", "p", "Delta 95% CI", "Monte Carlo 95% CI"], dr.map(d => [d.label, apaN(d.p.est, 3), apaN(d.p.se, 3), apaP(d.p.pvalue), `[${apaN(d.p["ci.lower"], 3)}, ${apaN(d.p["ci.upper"], 3)}]`, d.mc ? `[${apaN(d.lo, 3)}, ${apaN(d.hi, 3)}]` : "—"]), [1, 2, 3, 4, 5],
+    `Table ${tn++}|Indirect Effects, Conditional Indirect Effects and Index of Moderated Mediation`, `${o.mc_ci ? `Monte Carlo intervals: ${o.mc_ci.reps.toLocaleString("en")} draws, seed ${o.mc_ci.seed}. ` : ""}Conditional indirect effects are evaluated at the moderator values given (centred scale). An effect is supported when its interval excludes zero.`);
+  if (hyps.length) b += T(["Hypothesis", "Statement", "Expected", "Estimate and interval", "Result"], hyps.map(x => [x.code, x.text, x.dir === "+" ? "positive" : x.dir === "-" ? "negative" : "non-zero", x.ev.evidence, x.ev.ok ? "Supported" : "Not supported"]), [],
+    `Table ${tn++}|Summary of Hypothesis Tests`, "Supported = 95% interval excludes zero in the expected direction (Monte Carlo intervals for defined effects).");
+  b += `<h2>Figures</h2>${diagrams(res).map((sv, i) => `<p class="cap"><b>Figure ${i + 1}</b></p><div class="fig">${sv}</div>`).join("")}<p class="note"><i>Note.</i> Standardised estimates; * p &lt; .05, ** p &lt; .01, *** p &lt; .001; dashed arrows are not significant.</p>`;
+  b += `<h2>Appendix: Model syntax</h2><pre>${esc(res.syntax)}</pre>
+<h2>References</h2>
+<p>Brosseau-Liard, P. E., &amp; Savalei, V. (2014). Adjusting incremental fit indices for nonnormality. <i>Multivariate Behavioral Research, 49</i>(5), 460–470.</p>
+<p>Hayes, A. F. (2015). An index and test of linear moderated mediation. <i>Multivariate Behavioral Research, 50</i>(1), 1–22.</p>
+<p>Hu, L., &amp; Bentler, P. M. (1999). Cutoff criteria for fit indexes in covariance structure analysis. <i>Structural Equation Modeling, 6</i>(1), 1–55.</p>
+<p>Jorgensen, T. D., Pornprasertmanit, S., Schoemann, A. M., &amp; Rosseel, Y. (2022). <i>semTools: Useful tools for structural equation modeling</i> [R package].</p>
+<p>Preacher, K. J., &amp; Selig, J. P. (2012). Advantages of Monte Carlo confidence intervals for indirect effects. <i>Communication Methods and Measures, 6</i>(2), 77–98.</p>
+<p>Preacher, K. J., Zyphur, M. J., &amp; Zhang, Z. (2010). A general multilevel SEM framework for assessing multilevel mediation. <i>Psychological Methods, 15</i>(3), 209–233.</p>
+<p>Rosseel, Y. (2012). lavaan: An R package for structural equation modeling. <i>Journal of Statistical Software, 48</i>(2), 1–36.</p>
+<p class="meta">Provenance: data SHA-256 ${res.data_sha256}; syntax SHA-256 ${res.syntax_sha256}; ${esc(res.versions.R)}; lavaan ${esc(res.versions.lavaan)}; semTools ${esc(res.versions.semTools)}; estimated in the browser (webR) in ${res.seconds.toFixed(1)} s; columns ${esc(res.cols.join(", "))}.</p>`;
+  return b;
+}
 function reportHTML(res) {
   const o = res.out, twoLevel = res.mode === "msem";
   const tbl = (head, rows, cap) => `<table><caption>${esc(cap)}</caption><thead><tr>${head.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => r.__sec ? `<tr class="sec"><td colspan="${head.length}">${esc(r.__sec)}</td></tr>` : `<tr>${(r.cells || r).map(c => `<td>${esc(c instanceof Node ? c.textContent : c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
@@ -1064,6 +1377,7 @@ ${tbl(["Index", "Value", "Guide", "Judgement"], fitRows(o.fit || {}), "Table 1. 
 <p>Preacher, K. J., Zyphur, M. J., &amp; Zhang, Z. (2010). A general multilevel SEM framework for assessing multilevel mediation. <i>Psychological Methods, 15</i>(3), 209–233.</p>
 <p>Rosseel, Y. (2012). lavaan: An R package for structural equation modeling. <i>Journal of Statistical Software, 48</i>(2), 1–36.</p>
 <p class="meta">Provenance: data SHA-256 ${res.data_sha256}; syntax SHA-256 ${res.syntax_sha256}; ${esc(res.versions.R)}; lavaan ${esc(res.versions.lavaan)}; semTools ${esc(res.versions.semTools)}; columns ${esc(res.cols.join(", "))}.</p>`;
+  if (twoLevel) body = pubReportMSEM(res);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>SEM report — ${esc(res.dataName)}</title><style>
 body{font:11.5pt/1.5 "Times New Roman",Georgia,serif;color:#111;max-width:860px;margin:30px auto;padding:0 24px}
 h1{font-size:18pt;margin:0 0 4px}h2{font-size:13pt;margin:22px 0 6px}.meta{color:#555;font-size:9.5pt}
@@ -1071,15 +1385,19 @@ table{border-collapse:collapse;width:100%;margin:14px 0 6px;font-size:9.5pt}capt
 th{border-top:1.5px solid #000;border-bottom:1px solid #000;text-align:left;padding:4px 6px}td{padding:3px 6px;border-bottom:1px solid #eee}
 tr.sec td{font-weight:bold;border-bottom:1px solid #999;padding-top:8px}pre{background:#f6f6f6;padding:10px;font-size:9pt;white-space:pre-wrap}
 .warn{border:1px solid #d9b35a;background:#fff8e6;padding:6px 12px;font-size:10pt}.fig{margin:12px 0;overflow-x:auto}.fig svg{max-width:100%;height:auto}
-@media print{body{margin:0}}</style></head><body>${body}</body></html>`;
+h3{font-size:11.5pt;font-style:italic;margin:14px 0 4px}td.n{text-align:right;font-variant-numeric:tabular-nums}th{white-space:nowrap}
+table tbody tr:last-child td{border-bottom:1.5px solid #000}.note{font-size:9.5pt;margin:2px 0 14px}.cap{margin:14px 0 0}
+@media print{body{margin:0}.pb{page-break-before:always}table{page-break-inside:avoid}}</style></head><body>${body}</body></html>`;
 }
 function pExport() {
   const w = h("div"); const res = S.result;
   if (!res || res.out.status !== "ok") { w.append(head("Step 4", "Report & export", "Estimate a model first.")); return w; }
   w.append(head("Step 4", "Report & export", "Everything is generated in this tab from the verified lavaan output."));
   const o = res.out;
+  S.hyp = S.hyp || [];
+  if (res.mode === "msem") w.append(hypEditor(res));
   const items = [
-    ["Report (HTML, print to PDF)", "Method, results in words, path diagram, all tables, syntax, references and provenance. Open it and use the browser's Print → Save as PDF; Word opens it too.", () => download(`SEM_report_${Date.now()}.html`, reportHTML(res), "text/html;charset=utf-8")],
+    ["Report (HTML, print to PDF)", res.mode === "msem" ? "Publication-style (APA 7) report: method, results write-up, hypothesis tests, descriptives and ICCs, measurement model by level, structural paths, indirect and conditional effects with Monte Carlo CIs, path diagrams, syntax, references and provenance. Print → Save as PDF; Word opens it too." : "Method, results in words, path diagram, all tables, syntax, references and provenance. Open it and use the browser's Print → Save as PDF; Word opens it too.", () => download(`SEM_report_${Date.now()}.html`, reportHTML(res), "text/html;charset=utf-8")],
     ["Open the report for printing", "Opens the report in a new tab, ready for Print → Save as PDF.", () => { const wdw = window.open("", "_blank"); if (!wdw) throw new Error("The browser blocked the new tab; allow pop-ups or use the download above."); wdw.document.write(reportHTML(res)); wdw.document.close(); }],
     ["Excel workbook of all tables", "Fit, every parameter (both levels), defined effects, ICC, R², reliability, HTMT, invariance, syntax and settings.", () => {
       if (!window.XLSX) throw new Error("The Excel writer did not load (cdnjs.cloudflare.com). Use the JSON or HTML export instead.");

@@ -110,15 +110,61 @@
       labels.set(`b|${yb}|${xb}`, `bb${k}`);
       defined.push(`contextual_${k} := bb${k} - bw${k}`);
     }
+    const setd = (k, v) => { if (!labels.has(k)) labels.set(k, v); return labels.get(k); };
+    const groups = new Map();
     (spec.indirect || []).forEach(([lvl, x, m, y], j0) => {
       const j = j0 + 1, s = lvl === "1" ? "w" : "b";
-      if (!labels.has(`${s}|${m}|${x}`)) labels.set(`${s}|${m}|${x}`, `a${j}${s}`);
-      if (!labels.has(`${s}|${y}|${m}`)) labels.set(`${s}|${y}|${m}`, `b${j}${s}`);
-      defined.push(`indirect_${s}${j} := ${labels.get(`${s}|${m}|${x}`)}*${labels.get(`${s}|${y}|${m}`)}`);
+      const a = setd(`${s}|${m}|${x}`, `a${j}${s}`), b = setd(`${s}|${y}|${m}`, `b${j}${s}`);
+      defined.push(`indirect_${s}${j} := ${a}*${b}`);
+      const gk = `${s}\u0001${x}\u0001${y}`;
+      if (!groups.has(gk)) groups.set(gk, []);
+      groups.get(gk).push([j, `${a}*${b}`]);
+    });
+    let g = 0;
+    for (const [gk, lst] of groups) {          // parallel mediators: total indirect effect and pairwise contrasts
+      if (lst.length < 2) continue;
+      g += 1; const s = gk.split("\u0001")[0];
+      defined.push(`total_indirect_${s}${g} := ` + lst.map(e => e[1]).join(" + "));
+      for (let i1 = 0; i1 < lst.length; i1++) for (let i2 = i1 + 1; i2 < lst.length; i2++)
+        defined.push(`contrast_${s}${lst[i1][0]}_${lst[i2][0]} := ${lst[i1][1]} - ${lst[i2][1]}`);
+    }
+    (spec.moderated || []).forEach(([lvl, x, xw, m, y, values], i0) => {
+      const i = i0 + 1, s = lvl === "1" ? "w" : "b";
+      const a = setd(`${s}|${m}|${x}`, `ma${i}${s}`), w = setd(`${s}|${m}|${xw}`, `mw${i}${s}`), b = setd(`${s}|${y}|${m}`, `mb${i}${s}`);
+      defined.push(`index_modmed_${s}${i} := ${w}*${b}`);
+      (values || []).forEach((v, k) => defined.push(`cond_indirect_${s}${i}_${k + 1} := (${a} + ${w}*(${fmtNum(v)}))*${b}`));
     });
     let lines = ["level: 1"].concat(levelLines(spec.within, "w", labels, loadLabels).map(l => "    " + l));
     lines = lines.concat(["level: 2"], levelLines(spec.between, "b", labels, loadLabels).map(l => "    " + l));
     return lines.concat(defined).join("\n");
+  }
+  /* number formatting shared with lavaan_syntax.fmt_num: 4 decimals, trailing zeros removed */
+  function fmtNum(v) { let t = Number(v).toFixed(4).replace(/0+$/, "").replace(/\.$/, ""); return (t === "" || t === "-" || t === "-0") ? "0" : t; }
+  /* plain-language descriptions of the defined parameters (mirrors lavaan_syntax.defined_descriptions) */
+  function definedDescriptions(spec, valueLabels) {
+    const out = {}, lv = { w: "within", b: "between" };
+    (spec.contextual || []).forEach(([yw, xw, yb, xb], k) => (out[`contextual_${k + 1}`] = `Contextual effect of ${xb} on ${yb} (between − within)`));
+    const groups = new Map();
+    (spec.indirect || []).forEach(([lvl, x, m, y], j0) => {
+      const j = j0 + 1, s = lvl === "1" ? "w" : "b";
+      out[`indirect_${s}${j}`] = `Indirect effect ${x} → ${m} → ${y} (${lv[s]})`;
+      const gk = `${s}\u0001${x}\u0001${y}`; if (!groups.has(gk)) groups.set(gk, []); groups.get(gk).push([j, m]);
+    });
+    let g = 0;
+    for (const [gk, lst] of groups) {
+      if (lst.length < 2) continue;
+      g += 1; const [s, x, y] = gk.split("\u0001");
+      out[`total_indirect_${s}${g}`] = `Total indirect effect ${x} → ${y} via ` + lst.map(e => e[1]).join(" and ") + ` (${lv[s]})`;
+      for (let i1 = 0; i1 < lst.length; i1++) for (let i2 = i1 + 1; i2 < lst.length; i2++)
+        out[`contrast_${s}${lst[i1][0]}_${lst[i2][0]}`] = `Contrast: indirect via ${lst[i1][1]} minus indirect via ${lst[i2][1]}`;
+    }
+    (spec.moderated || []).forEach(([lvl, x, xw, m, y, values], i0) => {
+      const i = i0 + 1, s = lvl === "1" ? "w" : "b";
+      out[`index_modmed_${s}${i}`] = `Index of moderated mediation (${xw}) for ${x} → ${m} → ${y}`;
+      const labs = (valueLabels && valueLabels[i]) || (values || []).map(v => `moderator = ${fmtNum(v)}`);
+      (values || []).forEach((v, k) => (out[`cond_indirect_${s}${i}_${k + 1}`] = `Conditional indirect effect ${x} → ${m} → ${y} at ${labs[k]}`));
+    });
+    return out;
   }
   /* identification checks shown before running (counts only; lavaan does the formal check) */
   function checkSpec(spec, twoLevel) {
@@ -245,6 +291,14 @@
     const s = [...c.values()];
     return { J: c.size, min: Math.min(...s), max: Math.max(...s), mean: s.reduce((a, b) => a + b, 0) / (s.length || 1), singletons: s.filter(x => x === 1).length, missing: miss };
   }
+  /* one value per cluster (the first non-missing one), for Level-2 variables */
+  function clusterValues(y, g) {
+    const first = new Map();
+    for (let i = 0; i < y.length; i++) { if (y[i] === null || g[i] === null) continue; const k = String(g[i]); if (!first.has(k)) first.set(k, y[i]); }
+    return [...first.values()];
+  }
+  /* mean over clusters, each cluster counted once (centring a Level-2 variable) */
+  function clusterLevelMean(y, g) { const v = clusterValues(y, g); return { mean: v.reduce((a, b) => a + b, 0) / (v.length || 1), J: v.length }; }
   /* does a variable vary within clusters? (false = Level-2 variable) */
   function variesWithin(y, g) {
     const first = new Map();
@@ -270,8 +324,8 @@
     return null;
   }
 
-  const api = { IDENT, isName, validateSyntax, buildCFA, buildMSEM, checkSpec, detectDelimiter, parseDelimited, tableFromRows, tableFromObjects,
-    toCSV, mergeLevel2, describe, icc1, clusterSummary, variesWithin, fmt, fmtP, fmtR, stars, judge };
+  const api = { IDENT, isName, validateSyntax, buildCFA, buildMSEM, checkSpec, fmtNum, definedDescriptions, detectDelimiter, parseDelimited, tableFromRows, tableFromObjects,
+    toCSV, mergeLevel2, describe, icc1, clusterSummary, variesWithin, clusterValues, clusterLevelMean, fmt, fmtP, fmtR, stars, judge };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SEMCORE = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
