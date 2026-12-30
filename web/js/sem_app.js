@@ -1,0 +1,1236 @@
+/* IIMK MLM & SEM Studio — Multilevel SEM & CFA page.
+   Statistics: lavaan (and semTools) in R, compiled to WebAssembly by webR, running in this browser tab.
+   The R code is the same, unchanged, as the server edition (r/cfa.R, r/msem.R); r/common_web.R replaces only the file/exit plumbing.
+   Nothing is uploaded: data stay in this tab. Every number shown comes from the R output object. */
+const C = window.SEMCORE;
+const APP_VERSION = "2.1.0";
+const WEBR_URLS = ["https://webr.r-wasm.org/v0.6.1/webr.mjs", "https://webr.r-wasm.org/v0.6.0/webr.mjs"];   // pinned stable releases
+
+/* ============================================================== small DOM helpers */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else if (k === "html") el.innerHTML = v;
+    else if (k === "value" && (tag === "input" || tag === "textarea" || tag === "select")) el.value = v;
+    else if (v === true) el.setAttribute(k, "");
+    else el.setAttribute(k, v);
+  }
+  const add = (c) => { if (c === null || c === undefined || c === false) return; if (Array.isArray(c)) c.forEach(add); else el.append(c instanceof Node ? c : document.createTextNode(String(c))); };
+  kids.forEach(add);
+  return el;
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function toast(msg, kind = "", ms = 3500) {
+  const t = h("div", { class: "toast " + kind }, msg);
+  document.getElementById("toasts").append(t);
+  setTimeout(() => t.remove(), ms);
+}
+async function guard(fn) {
+  try { await fn(); } catch (e) { console.error(e); toast(e.message || String(e), "bad", 7000); }
+  render();
+}
+function download(name, data, type) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type: type || "text/plain;charset=utf-8" });
+  const a = h("a", { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+const enc = (s) => new TextEncoder().encode(s);
+const dec = (b) => new TextDecoder().decode(b);
+async function sha256(text) {
+  try { const d = await crypto.subtle.digest("SHA-256", enc(text)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join(""); }
+  catch { return "unavailable"; }
+}
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+/* ============================================================== state */
+const S = {
+  page: "data",
+  tab: null, dataName: "", dataNote: "", sheets: null, rawFile: null, log: [],
+  l2: null, l2name: "",
+  cluster: "",
+  mode: "msem",
+  msem: blankMSEM(),
+  cfa: blankCFA(),
+  syn: { msem: { edited: false, text: "" }, cfa: { edited: false, text: "" } },
+  result: null, resTab: "summary",
+  busy: null,
+  check: null,
+};
+function blankLevel() { return { factors: [], regs: [], covs: [] }; }
+function blankMSEM() { return { within: blankLevel(), between: Object.assign(blankLevel(), { zero: [], zeroReason: "" }), equal: [], ctx: [], ind: [], estimator: "MLR", missing: "listwise" }; }
+function blankCFA() { return { factors: [], rescov: [], estimator: "MLR", missing: "fiml", ordered: false, stdlv: false, group: "", invariance: false }; }
+
+/* ============================================================== R engine (webR) */
+const RT = { state: "loading", msg: "Starting R…", w: null, url: "", versions: {}, queue: Promise.resolve(), jobs: 0 };
+function setR(state, msg) {
+  RT.state = state; RT.msg = msg;
+  const p = document.getElementById("rPill"); const t = document.getElementById("rText");
+  if (p) { p.className = "pill " + (state === "ready" ? "ready" : state === "error" ? "error" : ""); t.textContent = msg; }
+}
+async function startR() {
+  try {
+    setR("loading", "Downloading R (first visit ≈ 30 MB)…");
+    let mod = null, err = null;
+    for (const u of WEBR_URLS) { try { mod = await import(u); RT.url = u; break; } catch (e) { err = e; } }
+    if (!mod) throw new Error("Could not download R for the browser (webr.r-wasm.org). Check the internet connection or a firewall. " + (err ? err.message : ""));
+    const w = new mod.WebR({});
+    await w.init();
+    setR("loading", "Installing lavaan and semTools…");
+    await w.installPackages(["jsonlite", "lavaan", "semTools"], { quiet: true });
+    await w.FS.mkdir("/iimk");
+    for (const f of ["common_web.R", "cfa.R", "msem.R"]) {
+      const r = await fetch("r/" + f, { cache: "no-cache" });
+      if (!r.ok) throw new Error("Missing R script r/" + f);
+      let t = await r.text();
+      if (f !== "common_web.R" && t.startsWith("source(")) t = t.split("\n").slice(1).join("\n");
+      await w.FS.writeFile("/iimk/" + f, enc(t));
+    }
+    await w.evalRVoid("suppressPackageStartupMessages({library(jsonlite); library(lavaan); library(semTools)})");
+    const v = await (await w.evalR('c(R = R.version.string, lavaan = as.character(packageVersion("lavaan")), semTools = as.character(packageVersion("semTools")), jsonlite = as.character(packageVersion("jsonlite")))')).toJs();
+    v.names.forEach((n, i) => (RT.versions[n] = v.values[i]));
+    RT.w = w;
+    setR("ready", `R ready · lavaan ${RT.versions.lavaan}`);
+  } catch (e) {
+    console.error(e);
+    setR("error", "R could not start");
+    RT.error = e.message || String(e);
+  }
+  render();
+}
+async function rReady() {
+  while (RT.state === "loading") await new Promise(r => setTimeout(r, 300));
+  if (RT.state !== "ready") throw new Error("R is not available: " + (RT.error || "unknown error"));
+  return RT.w;
+}
+/* Run one of the allowed scripts on a job folder; serialised (one job at a time). */
+function rRun(script, input, table, cols) {
+  if (!["cfa.R", "msem.R"].includes(script)) return Promise.reject(new Error("Unknown script"));
+  const job = RT.queue.then(async () => {
+    const w = await rReady();
+    const dir = `/job${++RT.jobs}`;
+    await w.FS.mkdir(dir);
+    await w.FS.writeFile(dir + "/input.json", enc(JSON.stringify(input)));
+    if (table) await w.FS.writeFile(dir + "/data.csv", enc(C.toCSV(table, cols)));
+    await w.evalRVoid(`local({ JOB_DIR <- "${dir}"; source("/iimk/common_web.R", local = TRUE); source("/iimk/${script}", local = TRUE) })`);
+    const out = JSON.parse(dec(await w.FS.readFile(dir + "/output.json")));
+    try { await w.evalRVoid(`unlink("${dir}", recursive = TRUE)`); } catch { /* ignore */ }
+    return out;
+  });
+  RT.queue = job.catch(() => null);
+  return job;
+}
+async function rDataset(name) {
+  const w = await rReady();
+  if (!["HolzingerSwineford1939", "Demo.twolevel"].includes(name)) throw new Error("Unknown dataset");
+  await w.evalRVoid(`write.csv(lavaan::${name}, "/tmp/${name}.csv", row.names = FALSE, na = "")`);
+  const p = C.parseDelimited(dec(await w.FS.readFile(`/tmp/${name}.csv`)));
+  return C.tableFromRows(p.header, p.rows);
+}
+
+/* ============================================================== data */
+function setData(tab, name, note, cluster) {
+  S.tab = tab; S.dataName = name; S.dataNote = note || ""; S.log = []; S.result = null;
+  S.cluster = cluster && tab.names.includes(cluster) ? cluster : "";
+  S.msem = blankMSEM(); S.cfa = blankCFA(); S.syn.msem = { edited: false, text: "" }; S.syn.cfa = { edited: false, text: "" };
+}
+async function readFileTable(file, sheet) {
+  const name = file.name.toLowerCase();
+  if (/\.(xlsx|xlsm|xls)$/.test(name)) {
+    if (!window.XLSX) throw new Error("The Excel reader did not load (cdnjs.cloudflare.com). Save the sheet as CSV and upload that instead.");
+    const wb = window.XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const sh = sheet && wb.SheetNames.includes(sheet) ? sheet : wb.SheetNames[0];
+    const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[sh], { header: 1, raw: true, defval: "" });
+    const body = rows.slice(1).filter(r => r.some(c => c !== "" && c !== null));
+    return { tab: C.tableFromRows(rows[0].map(String), body.map(r => r.map(c => (c === null ? "" : String(c))))), sheets: wb.SheetNames, sheet: sh };
+  }
+  const text = await file.text();
+  const p = C.parseDelimited(text);
+  const decimalComma = p.delim === ";" && /\d,\d/.test(text.slice(0, 20000));
+  return { tab: C.tableFromRows(p.header, p.rows, decimalComma), sheets: null };
+}
+async function loadSahya() {
+  const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error("Could not load " + u); return r.text(); };
+  const [a, b] = await Promise.all([get("data/sahya_rm_survey.csv"), get("data/sahya_branch_records.csv")]);
+  const p1 = C.parseDelimited(a), p2 = C.parseDelimited(b);
+  const m = C.mergeLevel2(C.tableFromRows(p1.header, p1.rows), C.tableFromRows(p2.header, p2.rows), "Branch_ID");
+  const t = m.table;
+  const derive = (name, f, type = "num") => { t.cols[name] = f(); t.types[name] = type; if (!t.names.includes(name)) t.names.push(name); };
+  derive("SE4r", () => t.cols.SE4.map(v => v === null ? null : 8 - v));
+  derive("CC3r", () => t.cols.CC3.map(v => v === null ? null : 6 - v));
+  derive("Coaching", () => t.cols.Manager_Style.map(v => v === null ? null : (v === "Coaching" ? 1 : 0)));
+  derive("Target", () => t.cols.Target_Achievement.map(v => v === null ? null : v / 10));
+  return t;
+}
+function numericVars() { return S.tab ? S.tab.names.filter(n => S.tab.types[n] === "num" && n !== S.cluster) : []; }
+let L2CACHE = { key: "", set: new Set() };
+function level2Vars() {
+  if (!S.tab || !S.cluster) return new Set();
+  const key = S.cluster + "|" + S.tab.names.join(",") + "|" + S.log.length;
+  if (L2CACHE.key !== key) L2CACHE = { key, set: new Set(numericVars().filter(v => !C.variesWithin(S.tab.cols[v], S.tab.cols[S.cluster]))) };
+  return L2CACHE.set;
+}
+function suggestCluster(tab) {
+  const cands = tab.names.filter(n => /(^|_)(id|cluster|group|team|branch|school|class|firm)(_?id)?$/i.test(n) || /_ID$/.test(n));
+  for (const n of cands) {
+    const k = new Set(tab.cols[n].filter(v => v !== null).map(String)).size;
+    if (k >= 2 && k <= tab.n / 2) return n;
+  }
+  return "";
+}
+
+/* ============================================================== model building */
+function specCFA() {
+  const f = S.cfa.factors.filter(x => x.name && x.items.length);
+  return { factors: f.map(x => ({ name: x.name.trim(), items: x.items.slice() })), residual_covs: S.cfa.rescov.filter(r => r.a && r.b && r.a !== r.b).map(r => [r.a, r.b]) };
+}
+function levelSpec(L) {
+  return {
+    factors: L.factors.filter(x => x.name && x.items.length).map(x => ({ name: x.name.trim(), items: x.items.slice() })),
+    regressions: L.regs.filter(r => r.y && r.xs.length).map(r => [r.y, r.xs.filter(x => x !== r.y)]).filter(r => r[1].length),
+    covariances: L.covs.filter(c => c.a && c.b && c.a !== c.b).map(c => [c.a, c.b]),
+  };
+}
+function eqPairs() {   // (within factor, between factor) pairs with identical indicator lists
+  const W = levelSpec(S.msem.within).factors, B = levelSpec(S.msem.between).factors;
+  const out = [];
+  for (const a of W) for (const b of B) if (a.items.join("|") === b.items.join("|")) out.push([a.name, b.name]);
+  return out;
+}
+function specMSEM() {
+  const M = S.msem;
+  const within = levelSpec(M.within), between = levelSpec(M.between);
+  between.zero_residuals = M.between.zero.filter(v => between.factors.some(f => f.items.includes(v)));
+  const equal_loadings = eqPairs().filter(([a, b]) => M.equal.includes(a + "|" + b));
+  const contextual = M.ctx.filter(c => c.w && c.b).map(c => { const [yw, xw] = c.w.split("|"); const [yb, xb] = c.b.split("|"); return [yw, xw, yb, xb]; });
+  const indirect = M.ind.filter(r => r.x && r.m && r.y).map(r => [r.level, r.x, r.m, r.y]);
+  return { within, between, contextual, indirect, equal_loadings };
+}
+function hasPath(level, y, x) { return level.regressions.some(([yy, xs]) => yy === y && xs.includes(x)); }
+/* Checks before running: problems block the run; notes are advice. */
+function preChecks() {
+  const probs = [], notes = [];
+  if (!S.tab) { probs.push("Load data first (step 1)."); return { probs, notes }; }
+  if (S.mode === "msem") {
+    if (!S.cluster) probs.push("Choose the cluster (group) identifier on the Data page.");
+    const sp = specMSEM();
+    probs.push(...C.checkSpec(sp, true));
+    if (!sp.within.factors.length && !sp.within.regressions.length && !sp.within.covariances.length) probs.push("The within level (level 1) is empty: add at least one factor or regression.");
+    if (!sp.between.factors.length && !sp.between.regressions.length && !sp.between.covariances.length) probs.push("The between level (level 2) is empty: add at least one factor or regression.");
+    const l2 = level2Vars();
+    const used1 = new Set();
+    sp.within.factors.forEach(f => f.items.forEach(v => used1.add(v)));
+    sp.within.regressions.forEach(([y, xs]) => [y, ...xs].forEach(v => used1.add(v)));
+    sp.within.covariances.forEach(([a, b]) => { used1.add(a); used1.add(b); });
+    for (const v of used1) if (l2.has(v)) probs.push(`'${v}' does not vary within clusters (a Level-2 variable): use it only at the between level.`);
+    for (const [yw, xw, yb, xb] of sp.contextual) {
+      if (!hasPath(sp.within, yw, xw) || !hasPath(sp.between, yb, xb)) probs.push("Each contextual effect needs its within and between regression paths in the model.");
+    }
+    for (const [lvl, x, m, y] of sp.indirect) {
+      const L = lvl === "1" ? sp.within : sp.between;
+      if (!hasPath(L, m, x) || !hasPath(L, y, m)) probs.push(`Indirect effect ${x} → ${m} → ${y}: add the regressions ${m} ~ ${x} and ${y} ~ ${m} at the ${lvl === "1" ? "within" : "between"} level first.`);
+    }
+    if (sp.between.zero_residuals.length && !S.msem.between.zeroReason.trim()) probs.push("Give a reason for fixing between-level residual variances at zero (it is reported with the results).");
+    const pairs = eqPairs();
+    for (const [a, b] of pairs) if (!S.msem.equal.includes(a + "|" + b)) notes.push(`${a} and ${b} have the same indicators. Constraining their loadings to be equal (cross-level invariance) is usually needed before within and between effects are compared.`);
+    if (S.cluster) { const cs = C.clusterSummary(S.tab.cols[S.cluster]); if (cs.J < 50) notes.push(`${cs.J} clusters: between-level estimates and SRMR (between) may be unstable; 50 or more clusters are often recommended.`); }
+  } else {
+    const sp = specCFA();
+    if (!sp.factors.length) probs.push("Define at least one factor with its indicators.");
+    probs.push(...C.checkSpec(sp, false));
+    S.cfa.rescov.forEach(r => { if (r.a && r.b && !r.reason.trim()) probs.push(`Give a reason for the residual covariance ${r.a} ~~ ${r.b} (it is reported with the results).`); });
+    if (S.cfa.invariance && !S.cfa.group) probs.push("Choose a grouping variable for the invariance test.");
+    if (S.cfa.ordered && S.cfa.estimator !== "WLSMV") probs.push("Ordinal items need the WLSMV estimator.");
+    const all = sp.factors.flatMap(f => f.items);
+    const dup = all.filter((v, i) => all.indexOf(v) !== i);
+    if (dup.length) notes.push(`Cross-loading: ${[...new Set(dup)].join(", ")} load(s) on more than one factor.`);
+  }
+  return { probs, notes };
+}
+function currentSyntax() {
+  const s = S.syn[S.mode];
+  if (s.edited) return s.text;
+  try { return S.mode === "msem" ? C.buildMSEM(specMSEM()) : C.buildCFA(specCFA()); }
+  catch (e) { return "# " + e.message; }
+}
+function usedColumns(syntax) {
+  const toks = new Set((syntax.replace(/#[^\n]*/g, "").match(new RegExp(C.IDENT, "g")) || []));
+  const cols = S.tab.names.filter(n => toks.has(n));
+  if (S.mode === "msem" && S.cluster && !cols.includes(S.cluster)) cols.push(S.cluster);
+  if (S.mode === "cfa" && S.cfa.group && !cols.includes(S.cfa.group)) cols.push(S.cfa.group);
+  return cols;
+}
+async function runModel() {
+  const syntax = currentSyntax();
+  const pre = preChecks();
+  const extra = S.syn[S.mode].edited ? [] : pre.probs;
+  const val = C.validateSyntax(syntax, S.tab.names, S.mode === "msem");
+  if (extra.length || val.length) throw new Error("Fix the problems listed under the model first.");
+  const cols = usedColumns(syntax);
+  const nonNum = cols.filter(c => S.tab.types[c] !== "num" && c !== S.cluster && c !== S.cfa.group);
+  if (nonNum.length) throw new Error(`These variables are text, not numbers: ${nonNum.join(", ")}. Recode them on the Data page.`);
+  let input, script;
+  if (S.mode === "msem") {
+    script = "msem.R";
+    input = { model: syntax, cluster: S.cluster, estimator: S.msem.estimator, missing: S.msem.missing };
+  } else {
+    script = "cfa.R";
+    const sp = specCFA();
+    const factors = {}; sp.factors.forEach(f => (factors[f.name] = f.items));
+    input = { model: syntax, estimator: S.cfa.estimator, missing: S.cfa.missing, std_lv: S.cfa.stdlv, factors,
+      ordered: S.cfa.ordered ? [...new Set(sp.factors.flatMap(f => f.items))] : [], group: S.cfa.group || "", invariance: !!(S.cfa.group && S.cfa.invariance) };
+  }
+  S.busy = { msg: S.mode === "msem" ? "Estimating the two-level model with lavaan…" : "Estimating the factor model with lavaan…", t0: Date.now() };
+  render();
+  const t0 = performance.now();
+  let out;
+  try { out = await rRun(script, input, S.tab, cols); } finally { S.busy = null; }
+  const csv = C.toCSV(S.tab, cols);
+  S.result = {
+    mode: S.mode, out, syntax, input, cols, dataName: S.dataName, n_rows: S.tab.n, seconds: (performance.now() - t0) / 1000,
+    when: new Date().toISOString(), data_sha256: await sha256(csv), syntax_sha256: await sha256(syntax), versions: Object.assign({}, RT.versions),
+    reasons: S.mode === "msem" ? (S.msem.between.zero.length ? { zero_residuals: S.msem.between.zeroReason } : {}) : { residual_covariances: S.cfa.rescov.filter(r => r.a && r.b).map(r => `${r.a} ~~ ${r.b}: ${r.reason}`) },
+    log: S.log.slice(), edited: S.syn[S.mode].edited,
+  };
+  S.resTab = "summary";
+  if (out.status === "ok") { S.page = "results"; toast(`Model estimated in ${S.result.seconds.toFixed(1)} s.`, "ok"); }
+  else toast("lavaan reported a problem: see below.", "bad", 6000);
+}
+
+/* ============================================================== presets */
+const SAHYA_SPEC = () => {
+  const SE = ["SE1", "SE2", "SE3", "SE4r"], CC = ["CC1", "CC2", "CC3r", "CC4"];
+  const m = blankMSEM();
+  m.within.factors = [{ id: uid(), name: "SEw", items: SE.slice() }, { id: uid(), name: "CCw", items: CC.slice() }];
+  m.within.regs = [{ id: uid(), y: "Target", xs: ["SEw"] }];
+  m.within.covs = [{ id: uid(), a: "SEw", b: "CCw" }];
+  m.between.factors = [{ id: uid(), name: "SEb", items: SE.slice() }, { id: uid(), name: "CCb", items: CC.slice() }];
+  m.between.regs = [{ id: uid(), y: "Target", xs: ["SEb", "CCb"] }, { id: uid(), y: "CCb", xs: ["Coaching"] }];
+  m.between.zero = SE.concat(CC);
+  m.between.zeroReason = "Between-level residual variances of the items were estimated slightly below zero (inadmissible) and are fixed at zero: the shared part of each item is fully explained by the branch-level factor.";
+  m.equal = ["SEw|SEb", "CCw|CCb"];
+  m.ctx = [{ id: uid(), w: "Target|SEw", b: "Target|SEb" }];
+  m.ind = [{ id: uid(), level: "2", x: "Coaching", m: "CCb", y: "Target" }];
+  m.estimator = "MLR"; m.missing = "listwise";
+  return m;
+};
+const DEMO_SPEC = () => {
+  const m = blankMSEM();
+  m.within.factors = [{ id: uid(), name: "fw", items: ["y1", "y2", "y3"] }];
+  m.within.regs = [{ id: uid(), y: "fw", xs: ["x1", "x2", "x3"] }];
+  m.between.factors = [{ id: uid(), name: "fb", items: ["y1", "y2", "y3"] }];
+  m.between.regs = [{ id: uid(), y: "fb", xs: ["w1", "w2"] }];
+  m.estimator = "ML"; m.missing = "listwise";
+  return m;
+};
+const HS_SPEC = () => {
+  const c = blankCFA();
+  c.factors = [{ id: uid(), name: "visual", items: ["x1", "x2", "x3"] }, { id: uid(), name: "textual", items: ["x4", "x5", "x6"] }, { id: uid(), name: "speed", items: ["x7", "x8", "x9"] }];
+  c.estimator = "ML"; c.missing = "listwise";
+  return c;
+};
+async function preset(kind) {
+  if (kind === "sahya") {
+    setData(await loadSahya(), "Sahya FinServ — RM survey merged with branch records (MSEM-ready)",
+      "1,878 relationship managers (RMs) in 120 branches. Added for SEM: SE4r = 8 − SE4 and CC3r = 6 − CC3 (reverse-coded items), Coaching = 1 if the branch manager's style is Coaching, Target = Target_Achievement ÷ 10.", "Branch_ID");
+    S.mode = "msem"; S.msem = SAHYA_SPEC();
+  } else if (kind === "demo") {
+    setData(await rDataset("Demo.twolevel"), "lavaan Demo.twolevel (tutorial data)", "2,500 simulated observations in 200 clusters, distributed with lavaan; used in the lavaan two-level SEM tutorial.", "cluster");
+    S.mode = "msem"; S.msem = DEMO_SPEC();
+  } else if (kind === "hs") {
+    setData(await rDataset("HolzingerSwineford1939"), "Holzinger & Swineford (1939)", "Mental-ability scores of 301 seventh- and eighth-grade children from two schools (Pasteur and Grant-White); the classic CFA example.", "");
+    S.mode = "cfa"; S.cfa = HS_SPEC();
+  }
+}
+
+/* ============================================================== rendering: shell */
+const PAGES = [
+  ["data", "1", "Data"], ["model", "2", "Model"], ["results", "3", "Results"], ["export", "4", "Report & export"],
+  ["sep"], ["check", "✓", "Check calculations"], ["guide", "?", "Guide"],
+];
+function render() {
+  const nav = document.getElementById("nav"); nav.innerHTML = "";
+  for (const p of PAGES) {
+    if (p[0] === "sep") { nav.append(h("li", { class: "sep" })); continue; }
+    const [id, num, label] = p;
+    const disabled = (id === "model" && !S.tab) || ((id === "results" || id === "export") && !(S.result && S.result.out.status === "ok"));
+    const done = (id === "data" && S.tab) || (id === "model" && S.result) || (id === "results" && S.result && S.result.out.status === "ok");
+    nav.append(h("li", {}, h("button", { class: (S.page === id ? "active " : "") + (done && S.page !== id ? "done" : ""), disabled: disabled || null, onclick: () => { S.page = id; render(); window.scrollTo(0, 0); } }, h("span", { class: "num" }, num), label)));
+  }
+  const st = document.getElementById("railStatus"); st.innerHTML = "";
+  st.append(
+    h("div", {}, h("b", {}, "Data: "), S.tab ? `${S.tab.n.toLocaleString()} rows × ${S.tab.names.length} columns` : "none"),
+    h("div", {}, h("b", {}, "Cluster: "), S.cluster || "—"),
+    h("div", {}, h("b", {}, "Model: "), S.mode === "msem" ? "two-level SEM" : "CFA"),
+    h("div", {}, h("b", {}, "R: "), RT.state === "ready" ? `${RT.versions.R?.replace("R version ", "") || ""}, lavaan ${RT.versions.lavaan}` : RT.msg),
+  );
+  const page = document.getElementById("page"); page.innerHTML = "";
+  const fn = { data: pData, model: pModel, results: pResults, export: pExport, check: pCheck, guide: pGuide }[S.page] || pData;
+  page.append(fn());
+  page.append(h("p", { class: "foot" }, `IIM Kozhikode MLM & SEM Studio ${APP_VERSION} · Prof. Sreejesh S. · Estimation by lavaan (Rosseel, 2012) in R via webR · data never leave this browser tab.`));
+  const ov = document.getElementById("overlay"); if (ov) ov.remove();
+  if (S.busy) {
+    const secs = h("span", {}, "0");
+    const box = h("div", { class: "overlay", id: "overlay" }, h("div", { class: "box" }, h("div", { style: "margin-bottom:12px" }, h("span", { class: "spin dark", style: "width:28px;height:28px" })),
+      h("b", {}, S.busy.msg), h("p", { class: "muted" }, "Elapsed: ", secs, " s. Two-level models on large data can take a minute; please keep this tab open.")));
+    document.body.append(box);
+    const t0 = S.busy.t0; const iv = setInterval(() => { if (!document.body.contains(box)) return clearInterval(iv); secs.textContent = Math.round((Date.now() - t0) / 1000); }, 500);
+  }
+}
+const head = (kicker, title, text) => h("div", { class: "page-head" }, h("div", { class: "kicker" }, kicker), h("h2", {}, title), text ? h("p", {}, text) : null);
+function rGate() {
+  if (RT.state === "ready") return null;
+  if (RT.state === "error") return h("div", { class: "alert bad" }, h("b", {}, "R could not start in this browser. "), RT.error || "", " Reload the page to try again. A current Chrome, Edge, Firefox or Safari on a computer is recommended.");
+  return h("div", { class: "alert info" }, h("span", { class: "spin dark" }), " ", RT.msg, " You can load data meanwhile; estimation becomes available when R is ready.");
+}
+function dropzone(label, accept, onFile) {
+  const inp = h("input", { type: "file", accept, onchange: (e) => e.target.files[0] && onFile(e.target.files[0]) });
+  const z = h("label", { class: "drop" }, inp, h("b", {}, label), h("div", { class: "muted", style: "font-size:.85rem;margin-top:4px" }, "CSV, TSV or Excel · click or drop a file here"));
+  z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("over"); });
+  z.addEventListener("dragleave", () => z.classList.remove("over"));
+  z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("over"); e.dataTransfer.files[0] && onFile(e.dataTransfer.files[0]); });
+  return z;
+}
+function table(headers, rows, opts = {}) {
+  const num = opts.num || [];
+  const t = h("table", { class: "t" }, opts.caption ? h("caption", {}, opts.caption) : null,
+    h("thead", {}, h("tr", {}, headers.map((x, i) => h("th", { class: num.includes(i) ? "n" : null }, x)))),
+    h("tbody", {}, rows.map(r => r.__sec ? h("tr", { class: "sec" }, h("td", { colspan: headers.length }, r.__sec))
+      : h("tr", { class: r.__flag ? "flag" : null }, (r.cells || r).map((c, i) => h("td", { class: num.includes(i) ? "n" : null }, c))))));
+  return h("div", { class: "tbl-wrap" }, t);
+}
+function selectEl(options, value, onchange, placeholder) {
+  return h("select", { onchange: (e) => onchange(e.target.value) },
+    placeholder !== undefined ? h("option", { value: "" }, placeholder) : null,
+    options.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return h("option", { value: v, selected: v === value || null }, l); }));
+}
+function chips(options, selected, onToggle, l2set) {
+  return h("div", { class: "chips" }, options.map(v => h("button", { type: "button", class: "chip" + (selected.includes(v) ? " on" : "") + (l2set && l2set.has(v) ? " l2" : ""), title: l2set && l2set.has(v) ? "Constant within clusters (Level-2 variable)" : null, onclick: () => { onToggle(v); render(); } }, v)));
+}
+const toggle = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); };
+
+/* ============================================================== page: data */
+function pData() {
+  const w = h("div");
+  w.append(head("Step 1", "Data", "Everything runs in this browser tab: the data are not uploaded anywhere."));
+  const gate = rGate(); if (gate) w.append(gate);
+  const c1 = h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "1"), "Choose the data"));
+  c1.append(h("div", { class: "grid g2" },
+    dropzone("Upload your data file", ".csv,.tsv,.txt,.xlsx,.xlsm,.xls", (f) => guard(async () => {
+      const r = await readFileTable(f);
+      setData(r.tab, f.name + (r.sheet ? ` [${r.sheet}]` : ""), "", suggestCluster(r.tab));
+      S.rawFile = f; S.sheets = r.sheets;
+      toast(`Loaded ${f.name}: ${r.tab.n.toLocaleString()} rows, ${r.tab.names.length} columns.`, "ok");
+    })),
+    h("div", {}, h("div", { style: "font-weight:700;margin-bottom:8px" }, "…or open a teaching example"),
+      h("div", { style: "display:flex;flex-direction:column;gap:8px" },
+        h("button", { class: "btn", onclick: () => guard(() => preset("sahya")) }, "Sahya FinServ — branch coaching & RM performance (two-level SEM)"),
+        h("button", { class: "btn", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("demo")) }, "lavaan Demo.twolevel (two-level SEM tutorial)"),
+        h("button", { class: "btn", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("hs")) }, "Holzinger & Swineford 1939 (CFA tutorial)")),
+      h("p", { class: "muted", style: "font-size:.84rem;margin:.6rem 0 0" }, "Each example also loads a ready-made model on the Model page."))));
+  if (S.sheets && S.sheets.length > 1 && S.rawFile) {
+    let sel = S.dataName.match(/\[(.+)\]$/)?.[1] || S.sheets[0];
+    c1.append(h("div", { class: "row", style: "margin-top:12px" }, h("label", { class: "f", style: "max-width:280px" }, "Excel sheet", selectEl(S.sheets, sel, v => (sel = v))),
+      h("button", { class: "btn", onclick: () => guard(async () => { const r = await readFileTable(S.rawFile, sel); const sh = S.sheets; setData(r.tab, S.rawFile.name + ` [${r.sheet}]`, "", suggestCluster(r.tab)); S.sheets = sh; }) }, "Use this sheet")));
+  }
+  w.append(c1);
+  if (!S.tab) return w;
+
+  // Level-2 merge
+  const c2 = h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "2"), "Add a Level-2 file (optional)"),
+    h("p", { class: "sub" }, "One row per cluster (e.g. branch records). Matched to every individual through a key column; the key must be unique in this file."));
+  c2.append(dropzone("Upload the Level-2 file", ".csv,.tsv,.txt,.xlsx,.xlsm,.xls", (f) => guard(async () => { const r = await readFileTable(f); S.l2 = r.tab; S.l2name = f.name; })));
+  if (S.l2) {
+    const common = S.l2.names.filter(n => S.tab.names.includes(n));
+    let key = common.includes(S.cluster) ? S.cluster : common[0] || "";
+    c2.append(h("div", { class: "row", style: "margin-top:12px" },
+      h("label", { class: "f", style: "max-width:260px" }, `Key column (in both files) — ${S.l2name}`, selectEl(common, key, v => (key = v), common.length ? undefined : "no common column")),
+      h("button", { class: "btn primary", disabled: !common.length || null, onclick: () => guard(async () => {
+        const m = C.mergeLevel2(S.tab, S.l2, key);
+        S.tab = m.table; S.log.push(`Merged ${S.l2name} by ${key}: added ${m.added.join(", ") || "no new columns"}.`);
+        if (!S.cluster) S.cluster = key;
+        toast(`Added ${m.added.length} column(s). ${m.unmatched ? m.unmatched + " rows had no match (left missing)." : "Every row matched."}`, m.unmatched ? "" : "ok", 6000);
+        if (m.clashes.length) toast(`Skipped columns already in the Level-1 file: ${m.clashes.join(", ")}.`, "", 6000);
+        S.l2 = null;
+      }) }, "Merge")));
+  }
+  w.append(c2);
+
+  // overview & cluster
+  const tab = S.tab, nums = tab.names.filter(n => tab.types[n] === "num");
+  let missingCells = 0; tab.names.forEach(n => tab.cols[n].forEach(v => { if (v === null) missingCells++; }));
+  const c3 = h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "3"), "Overview and the cluster identifier"));
+  if (S.dataNote) c3.append(h("div", { class: "alert info" }, h("b", {}, S.dataName + ". "), S.dataNote));
+  c3.append(h("div", { class: "metrics" },
+    h("div", { class: "metric" }, h("div", { class: "k" }, "Rows"), h("div", { class: "v" }, tab.n.toLocaleString())),
+    h("div", { class: "metric" }, h("div", { class: "k" }, "Columns"), h("div", { class: "v" }, tab.names.length), h("div", { class: "s" }, `${nums.length} numeric`)),
+    h("div", { class: "metric" }, h("div", { class: "k" }, "Missing cells"), h("div", { class: "v" }, missingCells.toLocaleString()), h("div", { class: "s" }, `${(100 * missingCells / Math.max(1, tab.n * tab.names.length)).toFixed(1)}%`)),
+    S.cluster ? (() => { const cs = C.clusterSummary(tab.cols[S.cluster]); return h("div", { class: "metric" }, h("div", { class: "k" }, "Clusters"), h("div", { class: "v" }, cs.J), h("div", { class: "s" }, `size ${cs.min}–${cs.max} (mean ${cs.mean.toFixed(1)})`)); })() : null));
+  c3.append(h("div", { class: "row" }, h("label", { class: "f", style: "max-width:320px" }, "Cluster (group) identifier — needed for multilevel SEM",
+    selectEl(tab.names, S.cluster, v => { S.cluster = v; S.result = null; render(); }, "— none (single-level CFA only) —"))));
+  if (S.cluster) {
+    const cs = C.clusterSummary(tab.cols[S.cluster]);
+    const msgs = [];
+    if (cs.missing) msgs.push(`${cs.missing} rows have no cluster ID and will be dropped in two-level models.`);
+    if (cs.singletons) msgs.push(`${cs.singletons} cluster(s) have a single member: they inform the between level only.`);
+    if (cs.J < 30) msgs.push(`Only ${cs.J} clusters: too few for most two-level SEMs.`);
+    if (msgs.length) c3.append(h("div", { class: "alert warn" }, h("ul", {}, msgs.map(m => h("li", {}, m)))));
+  } else {
+    const sug = suggestCluster(tab);
+    if (sug) c3.append(h("p", { class: "muted" }, "Suggested: ", h("button", { class: "btn small", onclick: () => { S.cluster = sug; render(); } }, `Use ${sug}`)));
+  }
+  // variable profile
+  const l2 = level2Vars();
+  const rows = tab.names.map(n => {
+    if (tab.types[n] !== "num") {
+      const vals = tab.cols[n].filter(v => v !== null); const k = new Set(vals).size;
+      return [h("b", {}, n), "text", vals.length, tab.n - vals.length, "—", "—", "—", "—", `${k} categories`, "—"];
+    }
+    const d = C.describe(tab.cols[n]);
+    const icc = S.cluster && n !== S.cluster ? C.icc1(tab.cols[n], tab.cols[S.cluster]) : null;
+    const lev = !S.cluster || n === S.cluster ? "—" : (l2.has(n) ? "Level 2" : "Level 1");
+    return [h("b", {}, n), "number", d.n, d.missing, C.fmt(d.mean, 2), C.fmt(d.sd, 2), C.fmt(d.min, 2), C.fmt(d.max, 2), lev, icc === null ? "—" : C.fmt(icc, 3)];
+  });
+  c3.append(h("details", { class: "more", open: true }, h("summary", {}, "Variables"),
+    table(["Variable", "Type", "n", "Missing", "Mean", "SD", "Min", "Max", "Level", "ICC(1)"], rows, { num: [2, 3, 4, 5, 6, 7, 9] }),
+    h("p", { class: "muted", style: "font-size:.84rem" }, "ICC(1): share of a variable's variance that lies between clusters. Items with ICC(1) near 0 carry little between-cluster information; Level-2 variables (constant within clusters) can be used only at the between level.")));
+  w.append(c3);
+
+  // prepare
+  const c4 = h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "4"), "Prepare variables"),
+    h("p", { class: "sub" }, "Each step adds a new column; the original columns are kept. Reverse-code negatively worded items before building factors."));
+  let rv = nums[0] || "", rmin = "", rmax = "", rname = "";
+  const autoMinMax = () => { const d = C.describe(tab.cols[rv] || []); rmin = d.n ? d.min : ""; rmax = d.n ? d.max : ""; rname = rv ? rv + "r" : ""; };
+  autoMinMax();
+  const minI = h("input", { type: "number", value: rmin, onchange: e => (rmin = e.target.value) });
+  const maxI = h("input", { type: "number", value: rmax, onchange: e => (rmax = e.target.value) });
+  const nameI = h("input", { type: "text", value: rname, onchange: e => (rname = e.target.value) });
+  const rvSel = selectEl(nums, rv, v => { rv = v; autoMinMax(); minI.value = rmin; maxI.value = rmax; nameI.value = rname; });
+  c4.append(h("h4", {}, "Reverse-code an item"),
+    h("div", { class: "grid g4" }, h("label", { class: "f" }, "Item", rvSel), h("label", { class: "f" }, "Scale minimum", minI), h("label", { class: "f" }, "Scale maximum", maxI), h("label", { class: "f" }, "New column", nameI)),
+    h("div", { style: "margin-top:8px" }, h("button", { class: "btn", onclick: () => guard(async () => {
+      const lo = Number(minI.value), hi = Number(maxI.value), nm = nameI.value.trim();
+      if (!C.isName(nm)) throw new Error("The new column name must start with a letter and use letters, digits, _ or . only.");
+      if (tab.names.includes(nm)) throw new Error(`A column called ${nm} already exists.`);
+      if (!(hi > lo)) throw new Error("The scale maximum must be larger than the minimum.");
+      tab.cols[nm] = tab.cols[rv].map(v => v === null ? null : lo + hi - v); tab.types[nm] = "num"; tab.names.push(nm);
+      S.log.push(`${nm} = ${lo + hi} − ${rv} (reverse-coded on a ${lo}–${hi} scale)`);
+      toast(`Created ${nm}.`, "ok");
+    }) }, "Create reversed item")));
+  const texts = tab.names.filter(n => tab.types[n] === "text" || new Set(tab.cols[n].filter(v => v !== null)).size <= 12);
+  let dv = texts[0] || "", dval = "", dname = "";
+  const valsOf = (v) => [...new Set((tab.cols[v] || []).filter(x => x !== null).map(String))].sort();
+  const dValSel = h("select", { onchange: e => (dval = e.target.value) });
+  const dNameI = h("input", { type: "text", value: "", onchange: e => (dname = e.target.value) });
+  const fillVals = () => { dValSel.innerHTML = ""; valsOf(dv).forEach(x => dValSel.append(h("option", { value: x }, x))); dval = valsOf(dv)[0] || ""; dname = (dv + "_" + dval).replace(/[^A-Za-z0-9_.]/g, "_"); dNameI.value = dname; };
+  const dSel = selectEl(texts, dv, v => { dv = v; fillVals(); });
+  fillVals();
+  c4.append(h("h4", {}, "Dummy (0/1) indicator"),
+    h("div", { class: "grid g3" }, h("label", { class: "f" }, "Variable", dSel), h("label", { class: "f" }, "Value coded 1 (all others 0)", dValSel), h("label", { class: "f" }, "New column", dNameI)),
+    h("div", { style: "margin-top:8px" }, h("button", { class: "btn", disabled: !texts.length || null, onclick: () => guard(async () => {
+      const nm = dNameI.value.trim();
+      if (!C.isName(nm)) throw new Error("The new column name must start with a letter and use letters, digits, _ or . only.");
+      if (tab.names.includes(nm)) throw new Error(`A column called ${nm} already exists.`);
+      tab.cols[nm] = tab.cols[dv].map(v => v === null ? null : (String(v) === dval ? 1 : 0)); tab.types[nm] = "num"; tab.names.push(nm);
+      S.log.push(`${nm} = 1 if ${dv} is "${dval}", else 0`);
+      toast(`Created ${nm}.`, "ok");
+    }) }, "Create indicator")));
+  let sv = nums[0] || "", sdiv = 10, sname = sv ? sv + "_s" : "";
+  const sNameI = h("input", { type: "text", value: sname, onchange: e => (sname = e.target.value) });
+  c4.append(h("h4", {}, "Rescale (divide by a constant)"), h("p", { class: "muted", style: "margin:.1rem 0 .5rem;font-size:.86rem" }, "Variables with very different variances (e.g. a 0–100 score next to 1–7 items) can slow or prevent convergence; dividing by 10 helps and changes only the units."),
+    h("div", { class: "grid g3" }, h("label", { class: "f" }, "Variable", selectEl(nums, sv, v => { sv = v; sNameI.value = v + "_s"; })), h("label", { class: "f" }, "Divide by", h("input", { type: "number", value: sdiv, onchange: e => (sdiv = Number(e.target.value)) })), h("label", { class: "f" }, "New column", sNameI)),
+    h("div", { style: "margin-top:8px" }, h("button", { class: "btn", onclick: () => guard(async () => {
+      const nm = sNameI.value.trim();
+      if (!C.isName(nm)) throw new Error("The new column name must start with a letter and use letters, digits, _ or . only.");
+      if (tab.names.includes(nm)) throw new Error(`A column called ${nm} already exists.`);
+      if (!sdiv) throw new Error("Divide by a non-zero number.");
+      tab.cols[nm] = tab.cols[sv].map(v => v === null ? null : v / sdiv); tab.types[nm] = "num"; tab.names.push(nm);
+      S.log.push(`${nm} = ${sv} / ${sdiv}`); toast(`Created ${nm}.`, "ok");
+    }) }, "Create rescaled column")));
+  if (S.log.length) c4.append(h("div", { class: "alert info", style: "margin-top:14px" }, h("b", {}, "Preparation log"), h("ul", {}, S.log.map(l => h("li", {}, l)))));
+  w.append(c4);
+
+  const prev = Math.min(8, tab.n);
+  w.append(h("details", { class: "more" }, h("summary", {}, `First ${prev} rows`),
+    table(tab.names, Array.from({ length: prev }, (_, i) => tab.names.map(n => { const v = tab.cols[n][i]; return v === null ? "NA" : (typeof v === "number" ? +v.toFixed(4) : v); })))));
+  w.append(h("div", { style: "text-align:right" }, h("button", { class: "btn primary", onclick: () => { S.page = "model"; render(); window.scrollTo(0, 0); } }, "Next: specify the model →")));
+  return w;
+}
+
+/* ============================================================== page: model */
+function factorEditor(list, vars, l2set, label) {
+  const box = h("div");
+  list.forEach((f, i) => {
+    box.append(h("div", { class: "item-row" },
+      h("div", {}, h("div", { class: "lab" }, `${label} ${i + 1}`), h("input", { type: "text", value: f.name, placeholder: "Factor name", onchange: e => { f.name = e.target.value.trim(); render(); } })),
+      h("div", {}, h("div", { class: "lab" }, `Indicators (${f.items.length}) — click to add/remove; order = order of selection`), chips(vars, f.items, v => toggle(f.items, v), l2set)),
+      h("button", { class: "btn ghost small", title: "Remove factor", onclick: () => { list.splice(i, 1); render(); } }, "Remove")));
+  });
+  box.append(h("button", { class: "btn small", onclick: () => { list.push({ id: uid(), name: "", items: [] }); render(); } }, "+ Add factor"));
+  return box;
+}
+function regEditor(list, nodeOpts, l2set) {
+  const box = h("div");
+  list.forEach((r, i) => {
+    box.append(h("div", { class: "item-row" },
+      h("div", {}, h("div", { class: "lab" }, "Outcome"), selectEl(nodeOpts, r.y, v => { r.y = v; r.xs = r.xs.filter(x => x !== v); render(); }, "— choose —")),
+      h("div", {}, h("div", { class: "lab" }, "Predictors"), chips(nodeOpts.filter(o => o !== r.y), r.xs, v => toggle(r.xs, v), l2set)),
+      h("button", { class: "btn ghost small", onclick: () => { list.splice(i, 1); render(); } }, "Remove")));
+  });
+  box.append(h("button", { class: "btn small", onclick: () => { list.push({ id: uid(), y: "", xs: [] }); render(); } }, "+ Add regression"));
+  return box;
+}
+function covEditor(list, nodeOpts, withReason) {
+  const box = h("div");
+  list.forEach((c, i) => {
+    box.append(h("div", { class: "pair-row" + (withReason ? "" : "") },
+      h("label", { class: "f" }, "Variable / factor", selectEl(nodeOpts, c.a, v => { c.a = v; render(); }, "—")),
+      h("label", { class: "f" }, "with", selectEl(nodeOpts, c.b, v => { c.b = v; render(); }, "—")),
+      withReason ? h("label", { class: "f" }, "Reason (required)", h("input", { type: "text", value: c.reason || "", placeholder: "e.g. same wording / method", onchange: e => { c.reason = e.target.value; render(); } })) : h("span"),
+      h("button", { class: "btn ghost small", onclick: () => { list.splice(i, 1); render(); } }, "Remove")));
+  });
+  box.append(h("button", { class: "btn small", onclick: () => { list.push({ id: uid(), a: "", b: "", reason: "" }); render(); } }, withReason ? "+ Add residual covariance" : "+ Add covariance"));
+  return box;
+}
+function pModel() {
+  const w = h("div");
+  w.append(head("Step 2", "Specify the model", "Build the model with the controls; the lavaan syntax is generated and checked as you go."));
+  const gate = rGate(); if (gate) w.append(gate);
+  const vars = numericVars(), l2 = level2Vars();
+  w.append(h("div", { class: "card" },
+    h("div", { class: "row", style: "justify-content:space-between" },
+      h("div", { class: "seg" },
+        h("button", { class: S.mode === "msem" ? "on" : "", onclick: () => { S.mode = "msem"; render(); } }, "Multilevel SEM (two levels)"),
+        h("button", { class: S.mode === "cfa" ? "on" : "", onclick: () => { S.mode = "cfa"; render(); } }, "CFA (one level)")),
+      h("div", { class: "row" }, h("span", { class: "muted", style: "font-size:.85rem" }, "Ready-made:"),
+        h("button", { class: "btn small", onclick: () => guard(() => preset("sahya")) }, "Sahya teaching model"),
+        h("button", { class: "btn small", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("demo")) }, "lavaan two-level example"),
+        h("button", { class: "btn small", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("hs")) }, "Holzinger–Swineford CFA"))),
+    h("p", { class: "muted", style: "margin:.7rem 0 0;font-size:.88rem" }, S.mode === "msem"
+      ? "Two-level SEM splits every Level-1 variable into a within-cluster part (level 1) and a between-cluster part (level 2), each with its own model — the same approach as Mplus TYPE = TWOLEVEL with ML/MLR."
+      : "CFA tests whether chosen items measure their intended factors; it reports fit, loadings, reliability (ω, α), convergent (AVE) and discriminant validity (HTMT), and optional measurement invariance across groups.")));
+  if (S.mode === "msem") w.append(...msemBuilder(vars, l2)); else w.append(...cfaBuilder(vars));
+  w.append(syntaxCard());
+  if (S.result && S.result.out.status !== "ok") w.append(h("div", { class: "alert bad" }, h("b", {}, "The last run did not succeed. "), S.result.out.message || "",
+    S.result.out.warnings && S.result.out.warnings.length ? h("ul", {}, S.result.out.warnings.map(x => h("li", {}, x))) : null));
+  return w;
+}
+function msemBuilder(vars, l2) {
+  const M = S.msem;
+  const wf = M.within.factors.filter(f => f.name).map(f => f.name), bf = M.between.factors.filter(f => f.name).map(f => f.name);
+  const wNodes = wf.concat(vars.filter(v => !l2.has(v))), bNodes = bf.concat(vars);
+  const cards = [];
+  if (!S.cluster) cards.push(h("div", { class: "alert warn" }, "Choose the cluster identifier on the Data page first."));
+  cards.push(h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "W"), "Within level (level 1): differences among individuals in the same cluster"),
+    h("h4", {}, "Factors"), factorEditor(M.within.factors, vars.filter(v => !l2.has(v)), l2, "Within factor"),
+    h("h4", {}, "Regressions"), regEditor(M.within.regs, wNodes, l2),
+    h("h4", {}, "Covariances"), covEditor(M.within.covs, wNodes, false)));
+  const zeroOpts = [...new Set(M.between.factors.flatMap(f => f.items))];
+  cards.push(h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "B"), "Between level (level 2): differences between cluster averages"),
+    h("p", { class: "sub" }, "Dashed chips are Level-2 variables (constant within clusters); they can appear only here."),
+    h("h4", {}, "Factors"), factorEditor(M.between.factors, vars.filter(v => !l2.has(v)), l2, "Between factor"),
+    h("h4", {}, "Regressions"), regEditor(M.between.regs, bNodes, l2),
+    h("h4", {}, "Covariances"), covEditor(M.between.covs, bNodes, false),
+    zeroOpts.length ? h("div", {}, h("h4", {}, "Between-level residual variances fixed at zero (optional)"),
+      h("p", { class: "muted", style: "font-size:.86rem;margin:.1rem 0 .5rem" }, "Common when between-level residual variances are tiny or estimated below zero. It is a modelling decision: state the reason."),
+      chips(zeroOpts, M.between.zero, v => toggle(M.between.zero, v)),
+      M.between.zero.length ? h("label", { class: "f", style: "margin-top:8px" }, "Reason (reported with the results)", h("input", { type: "text", value: M.between.zeroReason, onchange: e => { M.between.zeroReason = e.target.value; render(); } })) : null) : null));
+  const pairs = eqPairs();
+  const wPaths = levelSpec(M.within).regressions.flatMap(([y, xs]) => xs.map(x => [`${y}|${x}`, `${y} ← ${x}`]));
+  const bPaths = levelSpec(M.between).regressions.flatMap(([y, xs]) => xs.map(x => [`${y}|${x}`, `${y} ← ${x}`]));
+  const cl = h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "×"), "Across levels: invariance, contextual and indirect effects"));
+  cl.append(h("h4", {}, "Equal loadings across levels (cross-level invariance)"));
+  if (!pairs.length) cl.append(h("p", { class: "muted", style: "font-size:.88rem" }, "Appears when a within factor and a between factor have the same indicators in the same order."));
+  pairs.forEach(([a, b]) => cl.append(h("div", {}, h("label", { class: "check" }, h("input", { type: "checkbox", checked: M.equal.includes(a + "|" + b) || null, onchange: () => { toggle(M.equal, a + "|" + b); render(); } }), `Same loadings for ${a} (within) and ${b} (between)`))));
+  cl.append(h("h4", {}, "Contextual effects (between − within)"), h("p", { class: "muted", style: "font-size:.86rem;margin:.1rem 0 .5rem" }, "Does the cluster average of a predictor matter beyond the individual's own score? Pair the within path with the matching between path; interpretable when loadings are equal across levels."));
+  M.ctx.forEach((c, i) => cl.append(h("div", { class: "pair-row" },
+    h("label", { class: "f" }, "Within path", selectEl(wPaths, c.w, v => { c.w = v; render(); }, "—")),
+    h("label", { class: "f" }, "Between path", selectEl(bPaths, c.b, v => { c.b = v; render(); }, "—")), h("span"),
+    h("button", { class: "btn ghost small", onclick: () => { M.ctx.splice(i, 1); render(); } }, "Remove"))));
+  cl.append(h("button", { class: "btn small", onclick: () => { M.ctx.push({ id: uid(), w: "", b: "" }); render(); } }, "+ Add contextual effect"));
+  cl.append(h("h4", {}, "Indirect (mediation) effects"), h("p", { class: "muted", style: "font-size:.86rem;margin:.1rem 0 .5rem" }, "x → m → y within one level (e.g. 2-1-1 mediation: a Level-2 cause acting through the between part of a Level-1 mediator). Add both regressions first."));
+  M.ind.forEach((r, i) => {
+    const nodes = r.level === "1" ? wNodes : bNodes;
+    cl.append(h("div", { class: "pair-row four" },
+      h("label", { class: "f" }, "Level", selectEl([["2", "Between"], ["1", "Within"]], r.level, v => { r.level = v; render(); })),
+      h("label", { class: "f" }, "x (cause)", selectEl(nodes, r.x, v => { r.x = v; render(); }, "—")),
+      h("label", { class: "f" }, "m (mediator)", selectEl(nodes, r.m, v => { r.m = v; render(); }, "—")),
+      h("label", { class: "f" }, "y (outcome)", selectEl(nodes, r.y, v => { r.y = v; render(); }, "—")),
+      h("button", { class: "btn ghost small", onclick: () => { M.ind.splice(i, 1); render(); } }, "Remove")));
+  });
+  cl.append(h("button", { class: "btn small", onclick: () => { M.ind.push({ id: uid(), level: "2", x: "", m: "", y: "" }); render(); } }, "+ Add indirect effect"));
+  cards.push(cl);
+  cards.push(h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "⚙"), "Estimation"),
+    h("div", { class: "grid g2" },
+      h("label", { class: "f" }, "Estimator", selectEl([["MLR", "MLR — robust maximum likelihood (recommended)"], ["ML", "ML — maximum likelihood"]], M.estimator, v => { M.estimator = v; render(); })),
+      h("label", { class: "f" }, "Missing data", selectEl([["listwise", "Listwise deletion (complete cases)"], ["fiml", "Full-information ML (FIML)"]], M.missing, v => { M.missing = v; render(); }))),
+    h("p", { class: "muted", style: "font-size:.85rem;margin:.6rem 0 0" }, "MLR gives standard errors and a scaled χ² that are robust to non-normality (as Mplus ESTIMATOR = MLR). Two-level FIML can fail to converge on some data; lavaan's message is shown if it does.")));
+  return cards;
+}
+function cfaBuilder(vars) {
+  const F = S.cfa, cards = [];
+  const items = [...new Set(F.factors.flatMap(f => f.items))];
+  cards.push(h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "F"), "Factors and their indicators"),
+    h("p", { class: "sub" }, "Three or more indicators per factor are recommended."),
+    factorEditor(F.factors, vars, null, "Factor"),
+    h("h4", {}, "Residual covariances (use sparingly, with a substantive reason)"), covEditor(F.rescov, items, true)));
+  const cats = S.tab ? S.tab.names.filter(n => n !== S.cluster && new Set(S.tab.cols[n].filter(v => v !== null).map(String)).size <= 10 && new Set(S.tab.cols[n].filter(v => v !== null).map(String)).size >= 2) : [];
+  cards.push(h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "⚙"), "Estimation and invariance"),
+    h("div", { class: "grid g3" },
+      h("label", { class: "f" }, "Estimator", selectEl([["MLR", "MLR — robust ML (continuous items)"], ["ML", "ML — maximum likelihood"], ["WLSMV", "WLSMV — ordinal items"]], F.estimator, v => { F.estimator = v; if (v !== "WLSMV") F.ordered = false; render(); })),
+      h("label", { class: "f" }, "Missing data", selectEl([["fiml", "FIML (all available data)"], ["listwise", "Listwise deletion"]], F.missing, v => { F.missing = v; render(); })),
+      h("label", { class: "f" }, "Scaling", selectEl([["marker", "First loading fixed to 1"], ["stdlv", "Factor variances fixed to 1"]], F.stdlv ? "stdlv" : "marker", v => { F.stdlv = v === "stdlv"; render(); }))),
+    h("div", { class: "row", style: "margin-top:10px;gap:22px" },
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: F.ordered || null, disabled: F.estimator !== "WLSMV" || null, onchange: e => { F.ordered = e.target.checked; render(); } }), "Treat the items as ordinal (Likert)")),
+    h("div", { class: "grid g2", style: "margin-top:10px" },
+      h("label", { class: "f" }, "Grouping variable for measurement invariance (optional)", selectEl(cats, F.group, v => { F.group = v; F.invariance = !!v; render(); }, "— none —")),
+      F.group ? h("label", { class: "check", style: "align-self:end" }, h("input", { type: "checkbox", checked: F.invariance || null, onchange: e => { F.invariance = e.target.checked; render(); } }), "Test configural → metric → scalar → strict invariance") : h("span"))));
+  return cards;
+}
+function syntaxCard() {
+  const syn = S.syn[S.mode];
+  const text = currentSyntax();
+  const pre = preChecks();
+  const val = S.tab ? C.validateSyntax(text, S.tab.names, S.mode === "msem") : [];
+  const probs = (syn.edited ? [] : pre.probs).concat(val);
+  const ta = h("textarea", { rows: Math.min(28, Math.max(8, text.split("\n").length + 1)), readonly: !syn.edited || null, spellcheck: "false", onchange: e => { syn.text = e.target.value; render(); } });
+  ta.value = text;
+  const card = h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "▶"), "lavaan syntax, checks and estimation"),
+    h("div", { class: "row", style: "margin-bottom:8px" },
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: syn.edited || null, onchange: e => { syn.edited = e.target.checked; if (syn.edited) syn.text = text; render(); } }), "Edit the syntax myself (advanced)"),
+      syn.edited ? h("button", { class: "btn small", onclick: () => { syn.edited = false; render(); } }, "Discard edits and use the builder") : null),
+    ta);
+  if (syn.edited) card.append(h("div", { class: "alert info" }, "You are editing the syntax directly: the builder above no longer changes it. The syntax is still checked: only variable names, numbers, labels, lavaan operators and arithmetic are allowed."));
+  if (probs.length) card.append(h("div", { class: "alert bad" }, h("b", {}, "Fix before running:"), h("ul", {}, probs.map(p => h("li", {}, p)))));
+  else if (S.tab) card.append(h("div", { class: "alert ok" }, "The model is complete and the syntax passed the checks."));
+  if (pre.notes.length) card.append(h("div", { class: "alert warn" }, h("b", {}, "Advice:"), h("ul", {}, pre.notes.map(p => h("li", {}, p)))));
+  card.append(h("div", { class: "row", style: "justify-content:flex-end;margin-top:10px" },
+    h("button", { class: "btn primary", disabled: probs.length || RT.state !== "ready" || !S.tab || null, onclick: () => guard(runModel) }, RT.state === "ready" ? "Estimate the model" : "Waiting for R…")));
+  return card;
+}
+
+/* ============================================================== results helpers */
+const FITLAB = { chisq: "χ²", df: "df", pvalue: "p (χ²)", "chisq.scaled": "Scaled χ² (robust)", "df.scaled": "df (scaled)", "pvalue.scaled": "p (scaled χ²)", "chisq.scaling.factor": "Scaling correction factor",
+  cfi: "CFI", tli: "TLI", rmsea: "RMSEA", "rmsea.ci.lower": "RMSEA 90% CI lower", "rmsea.ci.upper": "RMSEA 90% CI upper", "rmsea.pvalue": "p (RMSEA ≤ .05)",
+  "cfi.robust": "CFI (robust)", "tli.robust": "TLI (robust)", "rmsea.robust": "RMSEA (robust)", "cfi.scaled": "CFI (scaled)", "tli.scaled": "TLI (scaled)", "rmsea.scaled": "RMSEA (scaled)",
+  srmr: "SRMR", srmr_within: "SRMR within", srmr_between: "SRMR between", aic: "AIC", bic: "BIC", logl: "Log-likelihood", npar: "Free parameters" };
+const FITGUIDE = { cfi: "≥ .95 good · ≥ .90 acceptable", tli: "≥ .95 good · ≥ .90 acceptable", rmsea: "≤ .06 good · ≤ .08 acceptable", srmr: "≤ .08 good", pvalue: "> .05: exact fit not rejected" };
+function guideFor(k) { const b = k.replace(/[._](robust|scaled|within|between)$/, "").replace("_within", "").replace("_between", ""); return FITGUIDE[b] || ""; }
+const FITORDER = ["chisq", "df", "pvalue", "chisq.scaled", "df.scaled", "pvalue.scaled", "chisq.scaling.factor", "cfi", "tli", "rmsea", "rmsea.ci.lower", "rmsea.ci.upper", "cfi.robust", "tli.robust", "rmsea.robust", "srmr", "srmr_within", "srmr_between", "aic", "bic", "logl", "npar"];
+function fitRows(fit) {
+  return FITORDER.filter(k => fit[k] !== undefined && fit[k] !== null).map(k => {
+    const v = fit[k];
+    const d = ["df", "df.scaled", "npar"].includes(k) ? 0 : ["aic", "bic", "logl", "chisq", "chisq.scaled"].includes(k) ? 3 : 3;
+    const val = /pvalue/.test(k) ? C.fmtP(v) : (["cfi", "tli", "rmsea", "srmr"].some(s => k.startsWith(s)) ? C.fmtR(v) : C.fmt(v, d));
+    const j = C.judge(k, v);
+    return [FITLAB[k] || k, val, guideFor(k), j ? h("span", { class: "tag " + j }, j) : ""];
+  });
+}
+function headlineFit(fit) {
+  const pick = (a, b) => (fit[a] !== undefined && fit[a] !== null ? [a, fit[a]] : [b, fit[b]]);
+  const cfi = pick("cfi.robust", "cfi"), rmsea = pick("rmsea.robust", "rmsea");
+  const srmr = fit.srmr_within !== undefined ? ["srmr_within", fit.srmr_within] : ["srmr", fit.srmr];
+  const js = [cfi, rmsea, srmr].map(([k, v]) => C.judge(k, v)).filter(Boolean);
+  const overall = js.includes("poor") ? "poor" : js.includes("acceptable") ? "acceptable" : js.length ? "good" : null;
+  return { cfi, rmsea, srmr, overall };
+}
+const LEVELNAME = { 1: "Within level (level 1)", 2: "Between level (level 2)" };
+function paramName(p) {
+  if (p.op === "=~") return `${p.lhs} → ${p.rhs}`;
+  if (p.op === "~") return `${p.lhs} ← ${p.rhs}`;
+  if (p.op === "~~") return p.lhs === p.rhs ? p.lhs : `${p.lhs} ↔ ${p.rhs}`;
+  if (p.op === "~1") return p.lhs;
+  if (p.op === ":=") return `${p.lhs} = ${p.rhs}`;
+  return `${p.lhs} ${p.op} ${p.rhs}`;
+}
+function isFixed(p) { return p.op !== ":=" && (p.se === null || p.se === 0); }
+function paramRow(p, latent) {
+  const fixed = isFixed(p);
+  const neg = p.op === "~~" && p.lhs === p.rhs && p.est < 0;
+  const row = [paramName(p), C.fmt(p.est), fixed ? "fixed" : C.fmt(p.se), fixed ? "" : C.fmt(p.z, 2), fixed ? "" : h("span", { class: p.pvalue < 0.05 ? "sig" : null }, C.fmtP(p.pvalue) + " " + C.stars(p.pvalue)),
+    fixed ? "" : `[${C.fmt(p["ci.lower"])}, ${C.fmt(p["ci.upper"])}]`, C.fmt(p["std.all"])];
+  return neg ? { cells: row, __flag: true } : row;
+}
+const PHEAD = ["Parameter", "Estimate", "SE", "z", "p", "95% CI", "Std. (all)"];
+function sectionRows(ps, sections) {
+  const rows = [];
+  for (const [title, f] of sections) {
+    const sel = ps.filter(f);
+    if (!sel.length) continue;
+    rows.push({ __sec: title });
+    sel.forEach(p => rows.push(paramRow(p)));
+  }
+  return rows;
+}
+const SECTIONS = (latent) => [
+  ["Factor loadings (factor → indicator)", p => p.op === "=~"],
+  ["Regressions (outcome ← predictor)", p => p.op === "~"],
+  ["Covariances", p => p.op === "~~" && p.lhs !== p.rhs],
+  ["Variances of factors", p => p.op === "~~" && p.lhs === p.rhs && latent.has(p.lhs)],
+  ["Residual variances", p => p.op === "~~" && p.lhs === p.rhs && !latent.has(p.lhs)],
+];
+function latentSet(out) { return new Set(out.params.filter(p => p.op === "=~").map(p => p.lhs)); }
+function negVariances(out) { return out.params.filter(p => p.op === "~~" && p.lhs === p.rhs && p.est < 0); }
+
+/* ---------- deterministic interpretation (all numbers come from the output) */
+function interpret(res) {
+  const o = res.out, out = [];
+  const twoLevel = res.mode === "msem";
+  const f = o.fit || {};
+  const hf = headlineFit(f);
+  const robust = f["chisq.scaled"] !== undefined && f["chisq.scaled"] !== null;
+  const chi = robust ? `scaled χ²(${C.fmt(f["df.scaled"] ?? f.df, 0)}) = ${C.fmt(f["chisq.scaled"], 2)}, p ${C.fmtP(f["pvalue.scaled"]).startsWith("<") ? "" : "= "}${C.fmtP(f["pvalue.scaled"])}` : `χ²(${C.fmt(f.df, 0)}) = ${C.fmt(f.chisq, 2)}, p ${C.fmtP(f.pvalue).startsWith("<") ? "" : "= "}${C.fmtP(f.pvalue)}`;
+  const srmrTxt = twoLevel ? `SRMR within = ${C.fmtR(f.srmr_within)}, SRMR between = ${C.fmtR(f.srmr_between)}` : `SRMR = ${C.fmtR(f.srmr)}`;
+  const word = { good: "fitted the data well", acceptable: "fitted the data acceptably", poor: "fitted the data poorly" }[hf.overall] || "was estimated";
+  out.push(`The model ${word}: ${chi}; ${hf.cfi[0].includes("robust") ? "robust " : ""}CFI = ${C.fmtR(hf.cfi[1])}, ${hf.rmsea[0].includes("robust") ? "robust " : ""}RMSEA = ${C.fmtR(hf.rmsea[1])}, ${srmrTxt}. ` +
+    `Judgements use conventional cut-offs (CFI ≥ .95, RMSEA ≤ .06, SRMR ≤ .08; Hu & Bentler, 1999), which are guides rather than tests.` +
+    (twoLevel ? ` SRMR between describes the fit of the between-level model and rests on ${o.nclusters} clusters.` : "") +
+    (f.df === 0 ? " With 0 degrees of freedom the model is saturated: fit indices carry no information." : ""));
+  if (!o.admissible) out.push("Caution: lavaan's admissibility check failed (for example a negative variance or a non-positive-definite covariance matrix). Do not interpret the estimates until the model is re-specified.");
+  const neg = negVariances(o);
+  if (neg.length) out.push(`Negative variance estimate(s) (Heywood case): ${neg.map(p => p.lhs + (twoLevel ? ` (level ${p.level})` : "")).join(", ")}.`);
+  const lvls = twoLevel ? [1, 2] : [null];
+  for (const L of lvls) {
+    const regs = o.params.filter(p => p.op === "~" && (L === null || p.level === L));
+    if (!regs.length) continue;
+    const where = L === 1 ? "Within clusters (differences among individuals in the same cluster)" : L === 2 ? "Between clusters (differences between cluster averages)" : "Structural paths";
+    const s = regs.map(p => `${p.rhs} → ${p.lhs}: b = ${C.fmt(p.est)} (SE = ${C.fmt(p.se)}), p ${C.fmtP(p.pvalue).startsWith("<") ? "" : "= "}${C.fmtP(p.pvalue)}, β = ${C.fmtR(p["std.all"], 2)}${p.pvalue < 0.05 ? (p.est > 0 ? " — a significant positive effect" : " — a significant negative effect") : " — not statistically significant"}`);
+    out.push(`${where}: ${s.join("; ")}.`);
+  }
+  for (const p of o.params.filter(p => p.op === ":=")) {
+    const sig = p.pvalue < 0.05;
+    const ci = `95% CI [${C.fmt(p["ci.lower"])}, ${C.fmt(p["ci.upper"])}]`;
+    if (/^contextual_/.test(p.lhs)) out.push(`Contextual effect (${p.rhs}): ${C.fmt(p.est)} (SE = ${C.fmt(p.se)}), p ${C.fmtP(p.pvalue).startsWith("<") ? "" : "= "}${C.fmtP(p.pvalue)}, ${ci}. ${sig ? "The cluster average adds an effect beyond the individual's own standing." : "The cluster average adds no detectable effect beyond the individual's own standing."}`);
+    else if (/^indirect_/.test(p.lhs)) out.push(`Indirect effect (${p.rhs}): ${C.fmt(p.est)} (SE = ${C.fmt(p.se)}), p ${C.fmtP(p.pvalue).startsWith("<") ? "" : "= "}${C.fmtP(p.pvalue)}, ${ci}${sig ? " — the mediation path is significant" : " — the mediation path is not significant"}. The confidence interval uses the delta method (normal approximation), as Mplus does by default; for small samples a bootstrap or Monte Carlo interval is more accurate.`);
+    else out.push(`${p.lhs} = ${C.fmt(p.est)} (SE = ${C.fmt(p.se)}), p ${C.fmtP(p.pvalue).startsWith("<") ? "" : "= "}${C.fmtP(p.pvalue)}, ${ci}.`);
+  }
+  const loads = o.params.filter(p => p.op === "=~" && p["std.all"] !== null);
+  if (loads.length) {
+    for (const L of lvls) {
+      const ls = loads.filter(p => L === null || p.level === L);
+      if (!ls.length) continue;
+      const v = ls.map(p => p["std.all"]); const lo = Math.min(...v), hi = Math.max(...v);
+      const weak = ls.filter(p => Math.abs(p["std.all"]) < 0.5).map(p => `${p.rhs} (${C.fmtR(p["std.all"], 2)})`);
+      out.push(`${L ? LEVELNAME[L] + ": s" : "S"}tandardised loadings range from ${C.fmtR(lo, 2)} to ${C.fmtR(hi, 2)}.${weak.length ? " Loadings below .50: " + weak.join(", ") + "." : ""}${L === 2 ? " Between-level standardised loadings are often close to 1 because between-cluster item residuals are small." : ""}`);
+    }
+  }
+  if (res.mode === "cfa" && o.omega) {
+    const r = Object.entries(o.omega).map(([k, v]) => `${k} ω = ${C.fmtR(v, 2)}${o.ave && o.ave[k] !== undefined ? `, AVE = ${C.fmtR(o.ave[k], 2)}` : ""}`);
+    out.push(`Reliability and convergent validity: ${r.join("; ")} (ω ≥ .70 and AVE ≥ .50 are common benchmarks).`);
+    if (o.htmt) {
+      const bad = []; o.htmt.names.forEach((a, i) => o.htmt.names.forEach((b, j) => { if (j > i && o.htmt.matrix[i][j] >= 0.85) bad.push(`${a}–${b} (${C.fmtR(o.htmt.matrix[i][j], 2)})`); }));
+      out.push(bad.length ? `Discriminant validity is questionable for ${bad.join(", ")}: HTMT ≥ .85 (Henseler et al., 2015).` : "Discriminant validity: every HTMT ratio is below .85 (Henseler et al., 2015).");
+    }
+  }
+  if (res.mode === "cfa" && o.invariance) out.push("Measurement invariance: see the invariance table. A level is usually retained when the χ² difference test is not significant or CFI drops by no more than .010 (Cheung & Rensvold, 2002).");
+  return out;
+}
+
+/* ---------- path diagrams (SVG) */
+function diagramLevel(params, title) {
+  const loads = params.filter(p => p.op === "=~"), regs = params.filter(p => p.op === "~");
+  const covs = params.filter(p => p.op === "~~" && p.lhs !== p.rhs);
+  const latent = new Set(loads.map(p => p.lhs));
+  const nodes = new Set(); regs.forEach(p => { nodes.add(p.lhs); nodes.add(p.rhs); });
+  latent.forEach(l => nodes.add(l));
+  covs.forEach(p => { if (nodes.has(p.lhs) && nodes.has(p.rhs)) { /* keep */ } });
+  const indCount = {}; loads.forEach(p => (indCount[p.lhs] = (indCount[p.lhs] || 0) + 1));
+  const rank = {}; const ns = [...nodes];
+  ns.forEach(n => (rank[n] = 0));
+  for (let it = 0; it < ns.length; it++) regs.forEach(p => { if (rank[p.lhs] < rank[p.rhs] + 1) rank[p.lhs] = rank[p.rhs] + 1; });
+  const cols = {}; ns.forEach(n => (cols[rank[n]] = cols[rank[n]] || []).push(n));
+  const nc = Math.max(1, Object.keys(cols).length), maxRows = Math.max(1, ...Object.values(cols).map(c => c.length));
+  const W = Math.max(380, nc * 230 + 40), H = Math.max(150, maxRows * 92 + 70);
+  const pos = {};
+  Object.entries(cols).forEach(([r, list]) => list.forEach((n, i) => (pos[n] = { x: 40 + 75 + Number(r) * 230, y: 55 + (H - 70) * (i + 0.5) / list.length })));
+  const lab = (p) => { const v = p["std.all"] !== null && p["std.all"] !== undefined ? p["std.all"] : p.est; return C.fmtR(v, 2) + C.stars(p.pvalue); };
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Source Sans 3, Segoe UI, Arial, sans-serif" font-size="13">`;
+  s += `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#132a46"/></marker></defs>`;
+  s += `<text x="12" y="22" font-weight="700" fill="#132a46" font-size="14">${esc(title)}</text>`;
+  const edge = (a, b) => { const A = pos[a], B = pos[b]; const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1; const ra = 62, rb = 64; return [A.x + dx / L * ra, A.y + dy / L * 24, B.x - dx / L * rb, B.y - dy / L * 26]; };
+  covs.forEach(p => {
+    if (!pos[p.lhs] || !pos[p.rhs]) return;
+    const A = pos[p.lhs], B = pos[p.rhs];
+    const mx = Math.min(A.x, B.x) - 95, my = (A.y + B.y) / 2;
+    s += `<path d="M${A.x - 62},${A.y} Q${mx},${my} ${B.x - 62},${B.y}" fill="none" stroke="#6b7686" stroke-dasharray="5,4" marker-start="url(#ah)" marker-end="url(#ah)"/>`;
+    s += `<text x="${mx + 18}" y="${my + 4}" fill="#3d4a5a" text-anchor="middle" font-size="12">${esc(lab(p))}</text>`;
+  });
+  regs.forEach(p => {
+    if (!pos[p.lhs] || !pos[p.rhs]) return;
+    const [x1, y1, x2, y2] = edge(p.rhs, p.lhs);
+    const sig = p.pvalue < 0.05;
+    s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${sig ? "#132a46" : "#9aa6b5"}" stroke-width="${sig ? 2 : 1.4}" ${sig ? "" : 'stroke-dasharray="6,4"'} marker-end="url(#ah)"/>`;
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - 7;
+    s += `<rect x="${mx - 26}" y="${my - 12}" width="52" height="17" rx="4" fill="#fff"/><text x="${mx}" y="${my + 1}" text-anchor="middle" fill="${sig ? "#132a46" : "#6b7686"}" font-weight="700">${esc(lab(p))}</text>`;
+  });
+  ns.forEach(n => {
+    const P = pos[n];
+    if (latent.has(n)) s += `<ellipse cx="${P.x}" cy="${P.y}" rx="62" ry="25" fill="#e7f0fa" stroke="#1d4f86" stroke-width="1.6"/><text x="${P.x}" y="${P.y + 1}" text-anchor="middle" font-weight="700" fill="#132a46">${esc(n)}</text><text x="${P.x}" y="${P.y + 15}" text-anchor="middle" font-size="10.5" fill="#6b7686">${indCount[n]} indicators</text>`;
+    else s += `<rect x="${P.x - 58}" y="${P.y - 20}" width="116" height="40" rx="4" fill="#fff" stroke="#132a46" stroke-width="1.4"/><text x="${P.x}" y="${P.y + 5}" text-anchor="middle" font-weight="700" fill="#132a46">${esc(n)}</text>`;
+  });
+  if (!ns.length) s += `<text x="12" y="60" fill="#6b7686">No structural paths at this level (measurement model only).</text>`;
+  s += "</svg>";
+  return s;
+}
+function diagramCFA(params) {
+  const loads = params.filter(p => p.op === "=~" && (p.group === undefined || p.group === 1));
+  const covs = params.filter(p => p.op === "~~" && p.lhs !== p.rhs && (p.group === undefined || p.group === 1));
+  const facs = [...new Set(loads.map(p => p.lhs))];
+  const lat = new Set(facs);
+  const per = facs.map(f => loads.filter(p => p.lhs === f));
+  const nItems = per.reduce((a, b) => a + b.length, 0);
+  const W = Math.max(420, nItems * 74 + 60), H = 300;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Source Sans 3, Segoe UI, Arial, sans-serif" font-size="12.5">`;
+  let x = 30; const fpos = {};
+  per.forEach((items, k) => {
+    const x0 = x, x1 = x + items.length * 74;
+    const fx = (x0 + x1) / 2 - 7; fpos[facs[k]] = fx;
+    items.forEach((p, i) => {
+      const ix = x0 + i * 74 + 30;
+      s += `<line x1="${fx}" y1="100" x2="${ix}" y2="200" stroke="#132a46" stroke-width="1.4"/>`;
+      s += `<rect x="${ix - 29}" y="200" width="58" height="34" rx="4" fill="#fff" stroke="#132a46"/><text x="${ix}" y="222" text-anchor="middle" font-weight="700" fill="#132a46">${esc(p.rhs)}</text>`;
+      s += `<text x="${(fx + ix) / 2 + (ix > fx ? 8 : -8)}" y="${150 + (i % 2) * 14}" text-anchor="middle" fill="#3d4a5a" font-size="11.5">${esc(C.fmtR(p["std.all"], 2))}</text>`;
+    });
+    s += `<ellipse cx="${fx}" cy="78" rx="${Math.max(48, facs[k].length * 4.5)}" ry="24" fill="#e7f0fa" stroke="#1d4f86" stroke-width="1.6"/><text x="${fx}" y="83" text-anchor="middle" font-weight="700" fill="#132a46">${esc(facs[k])}</text>`;
+    x = x1 + 12;
+  });
+  covs.filter(p => lat.has(p.lhs) && lat.has(p.rhs)).forEach((p, i) => {
+    const a = fpos[p.lhs], b = fpos[p.rhs]; const top = 46 - 10 * (i % 3) - Math.abs(b - a) / 18;
+    s += `<path d="M${a},54 Q${(a + b) / 2},${top - 18} ${b},54" fill="none" stroke="#6b7686" stroke-dasharray="5,4"/>`;
+    s += `<text x="${(a + b) / 2}" y="${top - 4}" text-anchor="middle" fill="#3d4a5a" font-size="11.5">${esc(C.fmtR(p["std.all"], 2))}</text>`;
+  });
+  s += `<text x="12" y="${H - 12}" fill="#6b7686" font-size="11">Standardised estimates${loads.some(p => p.group !== undefined) ? " (group 1)" : ""}.</text></svg>`;
+  return s;
+}
+function diagrams(res) {
+  const o = res.out;
+  if (res.mode === "msem") return [diagramLevel(o.params.filter(p => p.level === 1), "Within (level 1)"), diagramLevel(o.params.filter(p => p.level === 2), "Between (level 2)")];
+  const hasReg = o.params.some(p => p.op === "~");
+  return hasReg ? [diagramLevel(o.params, "Structural model")] : [diagramCFA(o.params)];
+}
+
+/* ============================================================== page: results */
+function pResults() {
+  const w = h("div");
+  const res = S.result;
+  if (!res || res.out.status !== "ok") { w.append(head("Step 3", "Results", "Estimate a model first.")); return w; }
+  const o = res.out, twoLevel = res.mode === "msem";
+  w.append(head("Step 3", twoLevel ? "Results: two-level SEM" : "Results: confirmatory factor analysis", `${res.dataName} · lavaan ${o.lavaan_version} · ${o.estimator}${o.test && o.test !== "standard" ? " (" + o.test + ")" : ""} · estimated ${new Date(res.when).toLocaleString()}`));
+  const hf = headlineFit(o.fit || {});
+  w.append(h("div", { class: "metrics" },
+    h("div", { class: "metric" }, h("div", { class: "k" }, "Status"), h("div", { class: "v", style: `color:${o.admissible ? "var(--ok)" : "var(--bad)"}` }, o.admissible ? "Admissible" : "Not admissible"), h("div", { class: "s" }, o.converged ? "converged" : "not converged")),
+    h("div", { class: "metric" }, h("div", { class: "k" }, "Observations used"), h("div", { class: "v" }, Number(o.nobs).toLocaleString()), h("div", { class: "s" }, `of ${res.n_rows.toLocaleString()} rows`)),
+    twoLevel ? h("div", { class: "metric" }, h("div", { class: "k" }, "Clusters"), h("div", { class: "v" }, o.nclusters), h("div", { class: "s" }, o.cluster_size ? `size ${o.cluster_size.min}–${o.cluster_size.max}` : "")) : null,
+    h("div", { class: "metric" }, h("div", { class: "k" }, "Overall fit"), h("div", { class: "v" }, hf.overall ? h("span", { class: "tag " + hf.overall, style: "font-size:1rem" }, hf.overall) : "—"), h("div", { class: "s" }, `CFI ${C.fmtR(hf.cfi[1])} · RMSEA ${C.fmtR(hf.rmsea[1])}`))));
+  const warns = (o.warnings || []).filter(Boolean);
+  const reasons = [];
+  if (res.reasons.zero_residuals) reasons.push(`Between-level residual variances fixed at zero: ${res.reasons.zero_residuals}`);
+  (res.reasons.residual_covariances || []).forEach(r => reasons.push(`Residual covariance — ${r}`));
+  if (res.edited) reasons.push("The syntax was edited by hand.");
+  if (warns.length) w.append(h("div", { class: "alert warn" }, h("b", {}, "Messages from lavaan (read before interpreting):"), h("ul", {}, warns.map(x => h("li", {}, x)))));
+  if (reasons.length) w.append(h("div", { class: "alert info" }, h("b", {}, "Modelling decisions recorded with this result:"), h("ul", {}, reasons.map(x => h("li", {}, x)))));
+  const tabs = [["summary", "Summary"], ["params", "Estimates"], twoLevel ? ["levels", "ICC & R²"] : ["validity", "Reliability & validity"], ["diag", "Diagnostics"], ["syntax", "Model syntax"]];
+  w.append(h("div", { class: "tabs" }, tabs.map(([id, l]) => h("button", { class: S.resTab === id ? "on" : "", onclick: () => { S.resTab = id; render(); } }, l))));
+  const card = h("div", { class: "card" }); w.append(card);
+  const latent = latentSet(o);
+  if (S.resTab === "summary") {
+    card.append(h("h3", {}, "Interpretation"), h("div", { class: "prose" }, interpret(res).map(t => h("p", {}, t))));
+    card.append(h("h3", { style: "margin-top:16px" }, "Path diagram"), h("p", { class: "muted", style: "font-size:.85rem;margin-top:-.3rem" }, "Standardised estimates; solid arrows p < .05, dashed arrows not significant; * p < .05, ** p < .01, *** p < .001."));
+    diagrams(res).forEach(svg => card.append(h("div", { class: "diagram", style: "margin-bottom:10px", html: svg })));
+    card.append(h("h3", { style: "margin-top:16px" }, "Model fit"), table(["Index", "Value", "Guide", "Judgement"], fitRows(o.fit || {}), { num: [1] }));
+    const defd = o.params.filter(p => p.op === ":=");
+    if (defd.length) card.append(h("h3", {}, "Contextual and indirect effects"), table(PHEAD, defd.map(p => paramRow(p)), { num: [1, 2, 3, 4, 6] }));
+  } else if (S.resTab === "params") {
+    const lv = twoLevel ? [1, 2] : [null];
+    const groups = [...new Set(o.params.map(p => p.group).filter(g => g !== undefined && g !== null && g !== 0))];
+    for (const L of lv) {
+      for (const g of groups.length > 1 ? groups : [null]) {
+        const ps = o.params.filter(p => (L === null || p.level === L) && (g === null || p.group === g));
+        card.append(h("h3", { style: "margin-top:8px" }, (L ? LEVELNAME[L] : "Parameter estimates") + (g !== null ? ` — group ${g}` : "")), table(PHEAD, sectionRows(ps, SECTIONS(latent)), { num: [1, 2, 3, 4, 6] }));
+        const ints = ps.filter(p => p.op === "~1");
+        if (ints.length) card.append(h("details", { class: "more" }, h("summary", {}, "Intercepts and means"), table(PHEAD, ints.map(p => paramRow(p)), { num: [1, 2, 3, 4, 6] })));
+      }
+    }
+    const defd = o.params.filter(p => p.op === ":=");
+    if (defd.length) card.append(h("h3", {}, "Defined parameters"), table(PHEAD, defd.map(p => paramRow(p)), { num: [1, 2, 3, 4, 6] }));
+    card.append(h("p", { class: "muted", style: "font-size:.85rem" }, "Std. (all): fully standardised estimate. Shaded rows: negative variance (inadmissible). CIs are Wald (estimate ± 1.96 SE); for defined parameters, the delta method."));
+  } else if (S.resTab === "levels") {
+    if (o.icc) card.append(h("h3", {}, "Intraclass correlations (ICC) of the observed variables"), table(["Variable", "ICC"], Object.entries(o.icc).map(([k, v]) => [k, C.fmtR(v, 3)]), { num: [1] }),
+      h("p", { class: "muted", style: "font-size:.85rem" }, "Model-implied share of each variable's variance that lies between clusters."));
+    if (o.r2) {
+      const blocks = Object.entries(o.r2);
+      card.append(h("h3", { style: "margin-top:12px" }, "Variance explained (R²)"));
+      blocks.forEach(([k, v], i) => card.append(table(["Variable", "R²"], Object.entries(v).map(([a, b]) => [a, C.fmtR(b, 3)]), { num: [1], caption: i === 0 ? "Within level" : "Between level" })));
+      card.append(h("p", { class: "muted", style: "font-size:.85rem" }, "Between-level R² of 1 for indicators whose between residual variance is fixed at zero is expected."));
+    }
+  } else if (S.resTab === "validity") {
+    if (!o.omega) card.append(h("p", { class: "muted" }, "Reliability and validity statistics are computed for single-group models."));
+    else {
+      const fac = Object.keys(o.omega);
+      const fc = o.factor_cor, ht = o.htmt;
+      const maxCor = (f) => { if (!fc) return null; const i = fc.names.indexOf(f); if (i < 0) return null; return Math.max(...fc.matrix[i].filter((_, j) => j !== i).map(Math.abs), -Infinity); };
+      const maxHt = (f) => { if (!ht) return null; const i = ht.names.indexOf(f); if (i < 0) return null; return Math.max(...ht.matrix[i].filter((_, j) => j !== i), -Infinity); };
+      const ok = (b) => b === null ? "—" : h("span", { class: "tag " + (b ? "good" : "poor") }, b ? "yes" : "no");
+      const rows = fac.map(f => {
+        const om = o.omega[f], al = o.alpha ? o.alpha[f] : null, av = o.ave ? o.ave[f] : null, mc = maxCor(f), mh = maxHt(f);
+        const sq = av !== null && av !== undefined ? Math.sqrt(av) : null;
+        return [h("b", {}, f), C.fmtR(om), C.fmtR(al), C.fmtR(av), C.fmtR(sq), mc === null || !isFinite(mc) ? "—" : C.fmtR(mc), mh === null || !isFinite(mh) ? "—" : C.fmtR(mh),
+          ok(om >= 0.7), ok(av === null ? null : av >= 0.5), ok(sq === null || mc === null || !isFinite(mc) ? null : sq > mc), ok(mh === null || !isFinite(mh) ? null : mh < 0.85)];
+      });
+      card.append(h("h3", {}, "Reliability, convergent and discriminant validity"),
+        table(["Factor", "ω", "α", "AVE", "√AVE", "max |r|", "max HTMT", "ω ≥ .70", "AVE ≥ .50", "√AVE > max |r|", "HTMT < .85"], rows, { num: [1, 2, 3, 4, 5, 6] }),
+        h("p", { class: "muted", style: "font-size:.85rem" }, "ω: composite reliability (semTools compRelSEM); α: coefficient alpha; AVE: average variance extracted; Fornell–Larcker: √AVE should exceed the factor's correlations; HTMT: heterotrait–monotrait ratio (Henseler et al., 2015)."));
+      if (fc) card.append(h("h3", {}, "Factor correlations"), table([""].concat(fc.names), fc.names.map((a, i) => [h("b", {}, a)].concat(fc.matrix[i].map(v => C.fmtR(v, 2)))), { num: fc.names.map((_, i) => i + 1) }));
+      if (ht) card.append(h("h3", {}, "HTMT ratios"), table([""].concat(ht.names), ht.names.map((a, i) => [h("b", {}, a)].concat(ht.matrix[i].map((v, j) => j === i ? "—" : C.fmtR(v, 2)))), { num: ht.names.map((_, i) => i + 1) }));
+    }
+    if (o.invariance) {
+      const ms = o.invariance.models, tests = o.invariance.tests || {};
+      const rows = ms.map((m, i) => {
+        const t = tests[m.model];
+        const prev = i > 0 ? ms[i - 1] : null;
+        const dcfi = prev && m.cfi !== undefined && prev.cfi !== undefined ? m.cfi - prev.cfi : null;
+        const keep = t ? (t.p >= 0.05 || (dcfi !== null && dcfi >= -0.01)) : null;
+        return [h("b", {}, m.model), m.converged ? C.fmt(m.chisq, 3) : "did not converge", C.fmt(m.df, 0), C.fmtR(m.cfi), C.fmtR(m.rmsea), C.fmtR(m.srmr),
+          t ? C.fmt(t.chisq_diff, 3) : "", t ? C.fmt(t.df_diff, 0) : "", t ? C.fmtP(t.p) : "", dcfi === null ? "" : C.fmt(dcfi, 3), keep === null ? "" : h("span", { class: "tag " + (keep ? "good" : "poor") }, keep ? "supported" : "not supported")];
+      });
+      card.append(h("h3", { style: "margin-top:14px" }, `Measurement invariance across ${res.input.group}`), table(["Model", "χ²", "df", "CFI", "RMSEA", "SRMR", "Δχ²", "Δdf", "p", "ΔCFI", "Invariance"], rows, { num: [1, 2, 3, 4, 5, 6, 7, 8, 9] }),
+        h("p", { class: "muted", style: "font-size:.85rem" }, "Each model adds equality constraints to the previous one (metric: loadings; scalar: + intercepts or thresholds; strict: + residual variances). A level is supported when Δχ² is not significant (p ≥ .05) or ΔCFI ≥ −.010 (Cheung & Rensvold, 2002). With robust estimators lavaan uses a scaled difference test."));
+    }
+  } else if (S.resTab === "diag") {
+    const neg = negVariances(o);
+    card.append(h("h3", {}, "Admissibility"), h("div", { class: "alert " + (o.admissible && !neg.length ? "ok" : "bad") }, o.admissible && !neg.length ? "All variances are positive and the solution passed lavaan's post-estimation check." : `Problem: ${neg.length ? "negative variance(s): " + neg.map(p => p.lhs).join(", ") + "." : "lavaan's post-estimation check failed."}`));
+    if (o.modindices && o.modindices.length) card.append(h("h3", {}, "Largest modification indices"), h("p", { class: "muted", style: "font-size:.85rem;margin-top:-.3rem" }, "Diagnostics only: add a parameter only if it is justified by theory, and report it. Data-driven re-specification capitalises on chance."),
+      table(["Parameter", "MI", "Expected change", "Std. expected change"], o.modindices.map(m => [`${m.lhs} ${m.op} ${m.rhs}`, C.fmt(m.mi, 2), C.fmt(m.epc), C.fmt(m["sepc.all"])]), { num: [1, 2, 3] }));
+    if (o.residuals) card.append(h("h3", {}, "Residual correlations above |.10|"), o.residuals.length ? table(["Variable", "Variable", "Residual correlation"], o.residuals.map(r => [r.var1, r.var2, C.fmtR(r.resid_cor, 3)]), { num: [2] }) : h("p", {}, "None: the model reproduces every observed correlation within .10."));
+    if (twoLevel) card.append(h("p", { class: "muted" }, "Modification indices are not computed for two-level models in this release; use the ICCs, SRMR within/between and admissibility to judge the model."));
+  } else if (S.resTab === "syntax") {
+    card.append(h("h3", {}, "lavaan model syntax used"), h("pre", { class: "mono", style: "background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto" }, res.syntax),
+      h("p", { class: "muted", style: "font-size:.86rem" }, `Data SHA-256: ${res.data_sha256.slice(0, 16)}… · syntax SHA-256: ${res.syntax_sha256.slice(0, 16)}… · ${res.versions.R} · lavaan ${res.versions.lavaan} · semTools ${res.versions.semTools} · ${res.seconds.toFixed(1)} s`));
+  }
+  w.append(h("div", { class: "row", style: "justify-content:space-between" }, h("button", { class: "btn", onclick: () => { S.page = "model"; render(); } }, "← Change the model"), h("button", { class: "btn primary", onclick: () => { S.page = "export"; render(); window.scrollTo(0, 0); } }, "Report & export →")));
+  return w;
+}
+
+/* ============================================================== page: export */
+function pRows(params) { return params.map(p => ({ level: p.level ?? "", group: p.group ?? "", parameter: paramName(p), lhs: p.lhs, op: p.op, rhs: p.rhs, label: p.label || "", estimate: p.est, se: p.se, z: p.z, p: p.pvalue, ci_lower: p["ci.lower"], ci_upper: p["ci.upper"], std_all: p["std.all"] })); }
+function rScript(res) {
+  const i = res.input;
+  const call = res.mode === "msem"
+    ? `fit <- sem(model, data = d, cluster = "${i.cluster}", estimator = "${i.estimator}", missing = "${i.missing === "fiml" ? "ml" : "listwise"}",\n           optim.method = "nlminb", control = list(iter.max = 5000))`
+    : `fit <- cfa(model, data = d, estimator = "${i.estimator}", missing = "${i.missing === "fiml" ? (i.ordered.length ? "pairwise" : "ml") : "listwise"}", std.lv = ${i.std_lv ? "TRUE" : "FALSE"}${i.ordered.length ? `,\n           ordered = c(${i.ordered.map(x => `"${x}"`).join(", ")})` : ""}${i.group ? `, group = "${i.group}"` : ""})`;
+  return `# Reproduces the analysis run in the IIM Kozhikode MLM & SEM Studio ${APP_VERSION} (${res.when}).
+# Original run: ${res.versions.R}, lavaan ${res.versions.lavaan}, semTools ${res.versions.semTools}.
+# Data: ${res.dataName}; columns used: ${res.cols.join(", ")}; data SHA-256 ${res.data_sha256}.
+${res.log.length ? "# Preparation steps done in the Studio:\n" + res.log.map(l => "#   " + l).join("\n") + "\n" : ""}library(lavaan)
+library(semTools)
+d <- read.csv("analysis_data.csv")   # the "Data used (CSV)" file exported from the Studio
+model <- '
+${res.syntax}
+'
+${call}
+summary(fit, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+lavInspect(fit, "post.check")   # admissibility
+${res.mode === "msem" ? 'lavInspect(fit, "icc")' : "compRelSEM(fit); AVE(fit); htmt(model, data = d)"}
+`;
+}
+function reportHTML(res) {
+  const o = res.out, twoLevel = res.mode === "msem";
+  const tbl = (head, rows, cap) => `<table><caption>${esc(cap)}</caption><thead><tr>${head.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => r.__sec ? `<tr class="sec"><td colspan="${head.length}">${esc(r.__sec)}</td></tr>` : `<tr>${(r.cells || r).map(c => `<td>${esc(c instanceof Node ? c.textContent : c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  const latent = latentSet(o);
+  let body = `<h1>${twoLevel ? "Two-level structural equation model" : "Confirmatory factor analysis"}</h1>
+<p class="meta">${esc(res.dataName)} · ${new Date(res.when).toLocaleString()} · IIM Kozhikode MLM &amp; SEM Studio ${APP_VERSION}</p>
+<h2>Method</h2><p>${twoLevel ? `A two-level structural equation model was estimated with ${Number(o.nobs).toLocaleString()} observations in ${o.nclusters} clusters (cluster variable: ${esc(res.input.cluster)}). Each Level-1 variable was decomposed into within- and between-cluster components with separate models at each level.` : `A confirmatory factor analysis was estimated on ${Number(o.nobs).toLocaleString()} observations.`} Estimation used ${esc(o.estimator)}${o.estimator === "MLR" ? " (maximum likelihood with robust, Huber–White standard errors and a scaled χ² test)" : o.estimator === "WLSMV" ? " (diagonally weighted least squares with robust standard errors and a mean- and variance-adjusted χ²)" : " (maximum likelihood)"} in lavaan ${esc(o.lavaan_version)} (Rosseel, 2012) in ${esc(res.versions.R)}, run in the browser through webR. Missing data: ${esc(o.missing === "ml" ? "full-information maximum likelihood" : o.missing)}.</p>
+${res.reasons.zero_residuals ? `<p>Between-level residual variances of the indicators were fixed at zero: ${esc(res.reasons.zero_residuals)}</p>` : ""}
+${(res.reasons.residual_covariances || []).length ? `<p>Residual covariances were added: ${esc(res.reasons.residual_covariances.join("; "))}.</p>` : ""}
+<h2>Results</h2>${interpret(res).map(t => `<p>${esc(t)}</p>`).join("")}
+${(o.warnings || []).length ? `<div class="warn"><b>Messages from lavaan:</b><ul>${o.warnings.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+${diagrams(res).map(s => `<div class="fig">${s}</div>`).join("")}
+${tbl(["Index", "Value", "Guide", "Judgement"], fitRows(o.fit || {}), "Table 1. Model fit")}`;
+  const lv = twoLevel ? [1, 2] : [null]; let tn = 2;
+  for (const L of lv) body += tbl(PHEAD, sectionRows(o.params.filter(p => L === null || p.level === L), SECTIONS(latent)), `Table ${tn++}. ${L ? LEVELNAME[L] : "Parameter estimates"}`);
+  const defd = o.params.filter(p => p.op === ":=");
+  if (defd.length) body += tbl(PHEAD, defd.map(p => paramRow(p)), `Table ${tn++}. Contextual and indirect effects`);
+  if (o.icc) body += tbl(["Variable", "ICC"], Object.entries(o.icc).map(([k, v]) => [k, C.fmtR(v, 3)]), `Table ${tn++}. Intraclass correlations`);
+  if (o.omega) body += tbl(["Factor", "ω", "α", "AVE"], Object.keys(o.omega).map(f => [f, C.fmtR(o.omega[f]), C.fmtR(o.alpha ? o.alpha[f] : null), C.fmtR(o.ave ? o.ave[f] : null)]), `Table ${tn++}. Reliability and convergent validity`);
+  if (o.htmt) body += tbl([""].concat(o.htmt.names), o.htmt.names.map((a, i) => [a].concat(o.htmt.matrix[i].map((v, j) => j === i ? "—" : C.fmtR(v, 2)))), `Table ${tn++}. HTMT ratios`);
+  if (o.invariance) body += tbl(["Model", "χ²", "df", "CFI", "RMSEA", "SRMR"], o.invariance.models.map(m => [m.model, C.fmt(m.chisq, 3), C.fmt(m.df, 0), C.fmtR(m.cfi), C.fmtR(m.rmsea), C.fmtR(m.srmr)]), `Table ${tn++}. Measurement invariance`);
+  body += `<h2>Model syntax</h2><pre>${esc(res.syntax)}</pre>
+<h2>References</h2><p>Cheung, G. W., &amp; Rensvold, R. B. (2002). Evaluating goodness-of-fit indexes for testing measurement invariance. <i>Structural Equation Modeling, 9</i>(2), 233–255.</p>
+<p>Henseler, J., Ringle, C. M., &amp; Sarstedt, M. (2015). A new criterion for assessing discriminant validity in variance-based structural equation modeling. <i>Journal of the Academy of Marketing Science, 43</i>(1), 115–135.</p>
+<p>Hu, L., &amp; Bentler, P. M. (1999). Cutoff criteria for fit indexes in covariance structure analysis. <i>Structural Equation Modeling, 6</i>(1), 1–55.</p>
+<p>Jorgensen, T. D., Pornprasertmanit, S., Schoemann, A. M., &amp; Rosseel, Y. (2022). <i>semTools: Useful tools for structural equation modeling</i> [R package].</p>
+<p>Preacher, K. J., Zyphur, M. J., &amp; Zhang, Z. (2010). A general multilevel SEM framework for assessing multilevel mediation. <i>Psychological Methods, 15</i>(3), 209–233.</p>
+<p>Rosseel, Y. (2012). lavaan: An R package for structural equation modeling. <i>Journal of Statistical Software, 48</i>(2), 1–36.</p>
+<p class="meta">Provenance: data SHA-256 ${res.data_sha256}; syntax SHA-256 ${res.syntax_sha256}; ${esc(res.versions.R)}; lavaan ${esc(res.versions.lavaan)}; semTools ${esc(res.versions.semTools)}; columns ${esc(res.cols.join(", "))}.</p>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>SEM report — ${esc(res.dataName)}</title><style>
+body{font:11.5pt/1.5 "Times New Roman",Georgia,serif;color:#111;max-width:860px;margin:30px auto;padding:0 24px}
+h1{font-size:18pt;margin:0 0 4px}h2{font-size:13pt;margin:22px 0 6px}.meta{color:#555;font-size:9.5pt}
+table{border-collapse:collapse;width:100%;margin:14px 0 6px;font-size:9.5pt}caption{text-align:left;font-style:italic;padding-bottom:5px}
+th{border-top:1.5px solid #000;border-bottom:1px solid #000;text-align:left;padding:4px 6px}td{padding:3px 6px;border-bottom:1px solid #eee}
+tr.sec td{font-weight:bold;border-bottom:1px solid #999;padding-top:8px}pre{background:#f6f6f6;padding:10px;font-size:9pt;white-space:pre-wrap}
+.warn{border:1px solid #d9b35a;background:#fff8e6;padding:6px 12px;font-size:10pt}.fig{margin:12px 0;overflow-x:auto}.fig svg{max-width:100%;height:auto}
+@media print{body{margin:0}}</style></head><body>${body}</body></html>`;
+}
+function pExport() {
+  const w = h("div"); const res = S.result;
+  if (!res || res.out.status !== "ok") { w.append(head("Step 4", "Report & export", "Estimate a model first.")); return w; }
+  w.append(head("Step 4", "Report & export", "Everything is generated in this tab from the verified lavaan output."));
+  const o = res.out;
+  const items = [
+    ["Report (HTML, print to PDF)", "Method, results in words, path diagram, all tables, syntax, references and provenance. Open it and use the browser's Print → Save as PDF; Word opens it too.", () => download(`SEM_report_${Date.now()}.html`, reportHTML(res), "text/html;charset=utf-8")],
+    ["Open the report for printing", "Opens the report in a new tab, ready for Print → Save as PDF.", () => { const wdw = window.open("", "_blank"); if (!wdw) throw new Error("The browser blocked the new tab; allow pop-ups or use the download above."); wdw.document.write(reportHTML(res)); wdw.document.close(); }],
+    ["Excel workbook of all tables", "Fit, every parameter (both levels), defined effects, ICC, R², reliability, HTMT, invariance, syntax and settings.", () => {
+      if (!window.XLSX) throw new Error("The Excel writer did not load (cdnjs.cloudflare.com). Use the JSON or HTML export instead.");
+      const X = window.XLSX, wb = X.utils.book_new();
+      const add = (name, rows) => { if (rows && rows.length) X.utils.book_append_sheet(wb, X.utils.json_to_sheet(rows), name); };
+      add("Fit", Object.entries(o.fit || {}).map(([k, v]) => ({ index: FITLAB[k] || k, key: k, value: v })));
+      add("Parameters", pRows(o.params.filter(p => p.op !== ":=")));
+      add("Defined effects", pRows(o.params.filter(p => p.op === ":=")));
+      if (o.icc) add("ICC", Object.entries(o.icc).map(([k, v]) => ({ variable: k, icc: v })));
+      if (o.r2) add("R2", Object.entries(o.r2).flatMap(([b, v]) => Object.entries(v).map(([k, x]) => ({ block: b, variable: k, r2: x }))));
+      if (o.omega) add("Reliability", Object.keys(o.omega).map(f => ({ factor: f, omega: o.omega[f], alpha: o.alpha ? o.alpha[f] : null, ave: o.ave ? o.ave[f] : null })));
+      if (o.htmt) add("HTMT", o.htmt.names.map((a, i) => Object.assign({ factor: a }, Object.fromEntries(o.htmt.names.map((b, j) => [b, o.htmt.matrix[i][j]])))));
+      if (o.invariance) add("Invariance", o.invariance.models);
+      if (o.modindices) add("Modification indices", o.modindices);
+      add("Warnings", (o.warnings || []).map(x => ({ message: x })));
+      add("Syntax", res.syntax.split("\n").map(l => ({ line: l })));
+      add("Settings", [{ data: res.dataName, rows: res.n_rows, observations_used: o.nobs, clusters: o.nclusters ?? "", estimator: o.estimator, missing: o.missing, R: res.versions.R, lavaan: res.versions.lavaan, semTools: res.versions.semTools, data_sha256: res.data_sha256, syntax_sha256: res.syntax_sha256, when: res.when, studio: APP_VERSION }]);
+      download(`SEM_tables_${Date.now()}.xlsx`, new Blob([X.write(wb, { type: "array", bookType: "xlsx" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    }],
+    ["R script (reproducible)", "lavaan code that reproduces this analysis in R or RStudio, with the exported data file.", () => download("sem_analysis.R", rScript(res))],
+    ["Data used (CSV)", `The ${res.cols.length} columns used by the model, after preparation steps.`, () => download("analysis_data.csv", C.toCSV(S.tab, res.cols), "text/csv;charset=utf-8")],
+    ["Model syntax (.lav text)", "The lavaan syntax exactly as estimated.", () => download("model_syntax.lav.txt", res.syntax)],
+    ["Full results (JSON)", "The complete lavaan output object with provenance, for archiving or further processing.", () => download("sem_results.json", JSON.stringify({ studio: APP_VERSION, data: res.dataName, when: res.when, versions: res.versions, data_sha256: res.data_sha256, syntax_sha256: res.syntax_sha256, syntax: res.syntax, input: res.input, preparation: res.log, decisions: res.reasons, output: o }, null, 1), "application/json")],
+  ];
+  w.append(h("div", { class: "card" }, items.map(([t, d, fn]) => h("div", { class: "row", style: "justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line-2)" },
+    h("div", { style: "max-width:720px" }, h("b", {}, t), h("div", { class: "muted", style: "font-size:.88rem" }, d)),
+    h("button", { class: "btn", onclick: () => guard(async () => fn()) }, "Download")))));
+  return w;
+}
+
+/* ============================================================== page: check calculations */
+function close(a, b, kind) {
+  if (a === null || a === undefined || b === null || b === undefined) return a === b;
+  const tol = kind === "se" ? 2e-3 + 2e-3 * Math.abs(b) : 1e-3 + 1e-3 * Math.abs(b);
+  return Math.abs(a - b) <= tol;
+}
+async function runChecks() {
+  const ref = await (await fetch("selftest_reference.json", { cache: "no-cache" })).json();
+  const R = { started: new Date().toISOString(), rows: [], versions: Object.assign({}, RT.versions), ref: ref.generated_with };
+  S.check = R; render();
+  const add = (group, what, got, want, pass, note) => { R.rows.push({ group, what, got, want, pass, note }); };
+  const compareParams = (group, got, want) => {
+    let n = 0, bad = 0, maxd = 0, maxse = 0;
+    for (const p of want) {
+      const g = got.find(q => q.lhs === p.lhs && q.op === p.op && q.rhs === p.rhs && (p.level === null || p.level === undefined || q.level === p.level));
+      if (!g) { bad++; continue; }
+      n++;
+      const d = Math.abs(g.est - p.est); if (d > maxd) maxd = d;
+      if (p.se && g.se) { const ds = Math.abs(g.se - p.se); if (ds > maxse) maxse = ds; }
+      if (!close(g.est, p.est) || (p.se && g.se && !close(g.se, p.se, "se"))) bad++;
+    }
+    add(group, `All ${want.length} parameter estimates and standard errors`, `max |Δ estimate| = ${maxd.toExponential(1)}, max |Δ SE| = ${maxse.toExponential(1)}`, `${want.length} parameters`, bad === 0, bad ? `${bad} outside tolerance` : "");
+  };
+  const fitRowsCheck = (group, got, want) => { for (const [k, v] of Object.entries(want)) add(group, FITLAB[k] || k, C.fmt(got[k], 4), C.fmt(v, 4), close(got[k], v)); };
+  try {
+    // 0. builder and validator
+    const sahyaSyntax = C.buildMSEM(specFromState(SAHYA_SPEC()));
+    add("Model builder", "Sahya syntax identical to the server edition's builder", sahyaSyntax === ref.sahya.model ? "identical" : "different", "identical", sahyaSyntax === ref.sahya.model);
+    const bad = C.validateSyntax("F =~ a + b + c\nx := system(1)", ["a", "b", "c"], false);
+    add("Model builder", "Unsafe syntax is refused", bad.length ? "refused" : "accepted", "refused", bad.length > 0);
+    render();
+    // 1. CFA
+    const hs = await rDataset("HolzingerSwineford1939");
+    const cin = { model: ref.cfa.model, estimator: "ML", missing: "listwise", std_lv: false, factors: ref.cfa.factors, ordered: [], group: "", invariance: false };
+    const c1 = await rRun("cfa.R", cin, hs, hs.names.filter(n => /^x\d$/.test(n)));
+    if (c1.status !== "ok") throw new Error("CFA failed: " + c1.message);
+    fitRowsCheck("CFA — Holzinger & Swineford (1939)", c1.fit, ref.cfa.fit);
+    for (const f of Object.keys(ref.cfa.omega)) add("CFA — Holzinger & Swineford (1939)", `ω ${f}`, C.fmt(c1.omega?.[f], 4), C.fmt(ref.cfa.omega[f], 4), close(c1.omega?.[f], ref.cfa.omega[f]));
+    for (const f of Object.keys(ref.cfa.ave)) add("CFA — Holzinger & Swineford (1939)", `AVE ${f}`, C.fmt(c1.ave?.[f], 4), C.fmt(ref.cfa.ave[f], 4), close(c1.ave?.[f], ref.cfa.ave[f]));
+    compareParams("CFA — Holzinger & Swineford (1939)", c1.params, ref.cfa.params);
+    render();
+    // 2. invariance
+    const c2 = await rRun("cfa.R", Object.assign({}, cin, { group: "school", invariance: true }), hs, hs.names.filter(n => /^x\d$/.test(n) || n === "school"));
+    if (c2.status !== "ok") throw new Error("Invariance failed: " + c2.message);
+    ["configural", "metric", "scalar", "strict"].forEach((m, i) => { const g = c2.invariance.models[i]; add("Measurement invariance — by school", `${m} χ² (df ${ref.invariance.df[i]})`, C.fmt(g?.chisq, 3), C.fmt(ref.invariance.chisq[i], 3), close(g?.chisq, ref.invariance.chisq[i]) && g.df === ref.invariance.df[i]); });
+    render();
+    // 3. two-level SEM (lavaan tutorial)
+    const dt = await rDataset("Demo.twolevel");
+    const t1 = await rRun("msem.R", { model: ref.twolevel.model, cluster: "cluster", estimator: "ML", missing: "listwise" }, dt, ["y1", "y2", "y3", "x1", "x2", "x3", "w1", "w2", "cluster"]);
+    if (t1.status !== "ok") throw new Error("Two-level model failed: " + t1.message);
+    fitRowsCheck("Two-level SEM — lavaan Demo.twolevel", t1.fit, ref.twolevel.fit);
+    compareParams("Two-level SEM — lavaan Demo.twolevel", t1.params, ref.twolevel.params);
+    render();
+    // 4. Sahya teaching model (MLR)
+    const sd = await loadSahya();
+    const cols = sd.names.filter(n => new RegExp("\\b" + n.replace(".", "\\.") + "\\b").test(sahyaSyntax)).concat(["Branch_ID"]);
+    const t2 = await rRun("msem.R", { model: sahyaSyntax, cluster: "Branch_ID", estimator: "MLR", missing: "listwise" }, sd, cols);
+    if (t2.status !== "ok") throw new Error("Sahya model failed: " + t2.message);
+    add("Two-level SEM — Sahya teaching model (MLR)", "Admissible solution", t2.admissible ? "yes" : "no", "yes", t2.admissible === true);
+    add("Two-level SEM — Sahya teaching model (MLR)", "Observations used", t2.nobs, ref.sahya.nobs, t2.nobs === ref.sahya.nobs);
+    fitRowsCheck("Two-level SEM — Sahya teaching model (MLR)", t2.fit, ref.sahya.fit);
+    compareParams("Two-level SEM — Sahya teaching model (MLR)", t2.params, ref.sahya.params);
+  } catch (e) {
+    add("Error", e.message || String(e), "", "", false);
+  }
+  R.finished = new Date().toISOString();
+  render();
+}
+function specFromState(m) { const keep = S.msem; S.msem = m; try { return specMSEM(); } finally { S.msem = keep; } }
+function pCheck() {
+  const w = h("div");
+  w.append(head("Verification", "Check calculations", "Re-runs reference analyses in this browser through exactly the same code path as your own analyses and compares every number with results computed independently on a server with R and lavaan."));
+  const gate = rGate(); if (gate) w.append(gate);
+  const R = S.check;
+  w.append(h("div", { class: "card" },
+    h("p", {}, "Four reference analyses are run: the lavaan CFA tutorial (Holzinger & Swineford, 1939), its measurement-invariance sequence, lavaan's two-level SEM tutorial (Demo.twolevel), and the Sahya FinServ teaching model. The reference values were computed with ", h("b", {}, "R 4.3.3 and lavaan 0.6-17"), " on a server; this browser runs ", h("b", {}, RT.versions.lavaan ? `lavaan ${RT.versions.lavaan}` : "the current lavaan"), ". Tolerance: estimates and fit within 0.001 + 0.1%; standard errors within 0.002 + 0.2% (small differences between lavaan versions are expected in the last decimals)."),
+    h("button", { class: "btn primary", disabled: RT.state !== "ready" || (R && !R.finished) || null, onclick: () => guard(runChecks) }, R && !R.finished ? "Running…" : "Run the checks (about 1 minute)")));
+  if (R) {
+    const pass = R.rows.filter(r => r.pass).length, all = R.rows.length;
+    if (R.finished) w.append(h("div", { class: "alert " + (pass === all ? "ok" : "bad") }, h("b", {}, pass === all ? `All ${all} checks passed.` : `${all - pass} of ${all} checks failed.`), ` Browser: ${R.versions.R}, lavaan ${R.versions.lavaan}, semTools ${R.versions.semTools}. Reference: ${R.ref.R}, lavaan ${R.ref.lavaan}.`));
+    else w.append(h("div", { class: "alert info" }, h("span", { class: "spin dark" }), ` Running… ${all} checks done.`));
+    const rows = []; let g = "";
+    R.rows.forEach(r => { if (r.group !== g) { rows.push({ __sec: r.group }); g = r.group; } rows.push({ cells: [r.what, String(r.got), String(r.want), h("span", { class: "tag " + (r.pass ? "good" : "poor") }, r.pass ? "pass" : "fail"), r.note || ""], __flag: !r.pass }); });
+    w.append(h("div", { class: "card" }, table(["Check", "This browser", "Reference", "Result", "Note"], rows, { num: [1, 2] })));
+  }
+  w.append(h("div", { class: "card" }, h("h3", {}, "Multilevel regression (HLM) engine"),
+    h("p", {}, "The multilevel regression page uses a separate Python engine. It was checked against R's lme4 on two datasets (Models 0–4: coefficients, standard errors, variance components, likelihoods and deviance tests): 146 of 146 quantities agree within tolerance. The benchmark scripts are in the GitHub repository (tests/benchmarks).")));
+  return w;
+}
+
+/* ============================================================== page: guide */
+function pGuide() {
+  const w = h("div");
+  w.append(head("Guide", "How to use this page", null));
+  w.append(h("div", { class: "card prose" },
+    h("h3", {}, "Workflow"),
+    h("p", {}, "1. Data: upload a file (or open an example), choose the cluster identifier, reverse-code negatively worded items. 2. Model: build the factors and paths for each level; the syntax is generated and checked. 3. Results: interpretation, path diagram, fit, estimates, ICCs and diagnostics. 4. Report & export: HTML/PDF report, Excel tables, R script, data and JSON."),
+    h("h3", {}, "What this page can and cannot do"),
+    table(["Analysis", "Here", "Notes"], [
+      ["CFA, reliability (ω, α), AVE, HTMT", "Yes", "ML, MLR, WLSMV (ordinal items)"],
+      ["Measurement invariance across groups", "Yes", "configural, metric, scalar, strict"],
+      ["Two-level CFA / SEM (within and between models)", "Yes", "ML or MLR; continuous indicators"],
+      ["Multilevel mediation (2-1-1, 1-1-1, 2-2-1) and contextual effects", "Yes", "delta-method CIs, as Mplus by default"],
+      ["Random intercepts and slopes, cross-level interactions (observed variables)", "Yes — Multilevel regression page", "verified against lme4"],
+      ["Random slopes inside an SEM (cross-level moderation of latent paths)", "No", "needs Mplus (TYPE = TWOLEVEL RANDOM) or a Bayesian model"],
+      ["Two-level SEM with categorical indicators; three-level SEM", "No", "needs Mplus"],
+      ["Bootstrap / Monte Carlo CIs for indirect effects", "Not yet", "planned"],
+    ]),
+    h("h3", {}, "Reading the output"),
+    h("p", {}, "Fit: CFI/TLI ≥ .95 and RMSEA ≤ .06 suggest good fit; SRMR ≤ .08. In two-level models SRMR is reported for each level; the between-level value rests on the number of clusters. Check admissibility first: negative variances or a failed post-estimation check mean the estimates should not be interpreted."),
+    h("p", {}, "Within effects compare individuals in the same cluster; between effects compare cluster averages. A contextual effect (between − within) tells whether the cluster average matters beyond the individual's own score; it is meaningful when the factor loadings are equal across levels."),
+    h("h3", {}, "Privacy and technology"),
+    h("p", {}, "R 4.x and lavaan run inside this browser tab through webR (WebAssembly). On the first visit the browser downloads R (≈ 30 MB) and the lavaan packages from webr.r-wasm.org and repo.r-wasm.org; later visits use the browser cache. Your data never leave the tab."),
+    h("h3", {}, "References"),
+    h("p", {}, "Rosseel, Y. (2012). lavaan: An R package for structural equation modeling. Journal of Statistical Software, 48(2). · Preacher, K. J., Zyphur, M. J., & Zhang, Z. (2010). A general multilevel SEM framework for assessing multilevel mediation. Psychological Methods, 15(3). · Hu, L., & Bentler, P. M. (1999). Structural Equation Modeling, 6(1).")));
+  return w;
+}
+
+/* ============================================================== start */
+if (location.hash === "#check") S.page = "check";
+if (location.hash === "#guide") S.page = "guide";
+render();
+startR();
+window.__IIMK_SEM = { S, RT, runChecks, preset, rRun };   // for automated tests
