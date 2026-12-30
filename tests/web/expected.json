@@ -1,0 +1,191 @@
+{
+ "cases": {
+  "ok_cfa": [
+   "F1 =~ a + b + c\nF2 =~ d + e + f\nF1 ~~ F2",
+   [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f"
+   ],
+   false
+  ],
+  "bad_call": [
+   "F1 =~ a + b + c\nx := system(1)",
+   [
+    "a",
+    "b",
+    "c"
+   ],
+   false
+  ],
+  "bad_string": [
+   "F1 =~ a + 'b' + c",
+   [
+    "a",
+    "b",
+    "c"
+   ],
+   false
+  ],
+  "unknown_var": [
+   "F1 =~ a + b + zz",
+   [
+    "a",
+    "b",
+    "c"
+   ],
+   false
+  ],
+  "label_def": [
+   "y ~ p1*x\nm ~ p2*y\nind := p1*p2",
+   [
+    "x",
+    "y",
+    "m"
+   ],
+   false
+  ],
+  "bad_def": [
+   "y ~ p1*x\nind := p1*exp(p9)",
+   [
+    "x",
+    "y"
+   ],
+   false
+  ],
+  "assign": [
+   "F1 =~ a + b\nk <- 3",
+   [
+    "a",
+    "b"
+   ],
+   false
+  ],
+  "missing_level": [
+   "level: 1\n F =~ a + b + c",
+   [
+    "a",
+    "b",
+    "c"
+   ],
+   true
+  ],
+  "level_in_cfa": [
+   "level: 1\n F =~ a + b + c\nlevel: 2\n G =~ a + b + c",
+   [
+    "a",
+    "b",
+    "c"
+   ],
+   false
+  ],
+  "sahya": [
+   "level: 1\n    SEw =~ SE1 + L1_1*SE2 + L1_2*SE3 + L1_3*SE4r\n    CCw =~ CC1 + L2_1*CC2 + L2_2*CC3r + L2_3*CC4\n    Target ~ bw1*SEw\n    SEw ~~ CCw\nlevel: 2\n    SEb =~ SE1 + L1_1*SE2 + L1_2*SE3 + L1_3*SE4r\n    CCb =~ CC1 + L2_1*CC2 + L2_2*CC3r + L2_3*CC4\n    Target ~ bb1*SEb + b1b*CCb\n    CCb ~ a1b*Coaching\n    SE1 ~~ 0*SE1\n    SE2 ~~ 0*SE2\n    SE3 ~~ 0*SE3\n    SE4r ~~ 0*SE4r\n    CC1 ~~ 0*CC1\n    CC2 ~~ 0*CC2\n    CC3r ~~ 0*CC3r\n    CC4 ~~ 0*CC4\ncontextual_1 := bb1 - bw1\nindirect_b1 := a1b*b1b",
+   [
+    "RM_ID",
+    "Branch_ID",
+    "Gender",
+    "Age",
+    "Tenure_Months",
+    "Education",
+    "Training_Hours",
+    "SE1",
+    "SE2",
+    "SE3",
+    "SE4",
+    "CC1",
+    "CC2",
+    "CC3",
+    "CC4",
+    "Target_Achievement",
+    "Zone",
+    "Location",
+    "Manager_Style",
+    "Manager_Tenure_Years",
+    "Branch_Age_Years",
+    "Market_Potential",
+    "RM_Headcount",
+    "SE4r",
+    "CC3r",
+    "Coaching",
+    "Target"
+   ],
+   true
+  ]
+ },
+ "valid": {
+  "ok_cfa": [],
+  "bad_call": [
+   "Line 2: characters or calls that are not lavaan model syntax are not allowed: 'x := system(1)'."
+  ],
+  "bad_string": [
+   "Line 1: characters or calls that are not lavaan model syntax are not allowed: 'F1 =~ a + 'b' + c'."
+  ],
+  "unknown_var": [
+   "Line 1: 'zz' is neither a column of the data nor a factor defined with =~."
+  ],
+  "label_def": [],
+  "bad_def": [
+   "Line 2: functions are not allowed in defined parameters or constraints; use + - * / ^ and parameter labels only.",
+   "Line 2: 'exp' is not a parameter label defined in the model.",
+   "Line 2: 'p9' is not a parameter label defined in the model."
+  ],
+  "assign": [
+   "Line 2: characters or calls that are not lavaan model syntax are not allowed: 'k <- 3'."
+  ],
+  "missing_level": [
+   "A two-level model needs both a 'level: 1' (within) and a 'level: 2' (between) block."
+  ],
+  "level_in_cfa": [
+   "'level:' blocks are only allowed in the multilevel SEM module."
+  ],
+  "sahya": []
+ },
+ "sahya_model": "level: 1\n    SEw =~ SE1 + L1_1*SE2 + L1_2*SE3 + L1_3*SE4r\n    CCw =~ CC1 + L2_1*CC2 + L2_2*CC3r + L2_3*CC4\n    Target ~ bw1*SEw\n    SEw ~~ CCw\nlevel: 2\n    SEb =~ SE1 + L1_1*SE2 + L1_2*SE3 + L1_3*SE4r\n    CCb =~ CC1 + L2_1*CC2 + L2_2*CC3r + L2_3*CC4\n    Target ~ bb1*SEb + b1b*CCb\n    CCb ~ a1b*Coaching\n    SE1 ~~ 0*SE1\n    SE2 ~~ 0*SE2\n    SE3 ~~ 0*SE3\n    SE4r ~~ 0*SE4r\n    CC1 ~~ 0*CC1\n    CC2 ~~ 0*CC2\n    CC3r ~~ 0*CC3r\n    CC4 ~~ 0*CC4\ncontextual_1 := bb1 - bw1\nindirect_b1 := a1b*b1b",
+ "icc": {
+  "SE1": 0.06595306292614106,
+  "CC2": 0.3577192441571324,
+  "Target": 0.30057649709592776,
+  "Market_Potential": 1.0
+ },
+ "sahya_cols": [
+  "RM_ID",
+  "Branch_ID",
+  "Gender",
+  "Age",
+  "Tenure_Months",
+  "Education",
+  "Training_Hours",
+  "SE1",
+  "SE2",
+  "SE3",
+  "SE4",
+  "CC1",
+  "CC2",
+  "CC3",
+  "CC4",
+  "Target_Achievement",
+  "Zone",
+  "Location",
+  "Manager_Style",
+  "Manager_Tenure_Years",
+  "Branch_Age_Years",
+  "Market_Potential",
+  "RM_Headcount",
+  "SE4r",
+  "CC3r",
+  "Coaching",
+  "Target"
+ ],
+ "sahya_n": 1878,
+ "sahya_sum": {
+  "SE4r": 8942.0,
+  "CC3r": 6300.0,
+  "Coaching": 910.0,
+  "Target": 17254.010000000002,
+  "Market_Potential": 11929.2
+ }
+}
