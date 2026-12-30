@@ -144,6 +144,14 @@ class MSEMSpec:
     indirect: list[tuple[str, str, str, str]] = field(default_factory=list)  # (level '1'|'2', x, m, y)
     # (within factor, between factor): same loadings at both levels (cross-level invariance; needed for contextual effects)
     equal_loadings: list[tuple[str, str]] = field(default_factory=list)
+    # first-stage moderated mediation: (level, x, product term x*w, m, y, moderator values for conditional indirect effects)
+    moderated: list[tuple] = field(default_factory=list)
+
+
+def fmt_num(v: float) -> str:
+    """Number formatting shared with the browser builder (web/js/sem_core.js): 4 decimals, trailing zeros removed."""
+    t = ("%.4f" % float(v)).rstrip("0").rstrip(".")
+    return t if t not in ("", "-", "-0") else "0"
 
 
 def _level_lines(L: LevelSpec, suffix: str, labels: dict, load_labels: dict | None = None) -> list[str]:
@@ -187,15 +195,62 @@ def build_msem(spec: MSEMSpec) -> str:
         labels[("w", yw, xw)] = f"bw{k}"
         labels[("b", yb, xb)] = f"bb{k}"
         defined.append(f"contextual_{k} := bb{k} - bw{k}")
+    groups: dict = {}
     for j, (lvl, x, m, y) in enumerate(spec.indirect, 1):
         s = "w" if lvl == "1" else "b"
         a = labels.setdefault((s, m, x), f"a{j}{s}")
         b = labels.setdefault((s, y, m), f"b{j}{s}")
         defined.append(f"indirect_{s}{j} := {a}*{b}")
+        groups.setdefault((s, x, y), []).append((j, f"{a}*{b}"))
+    g = 0
+    for (s, x, y), lst in groups.items():   # parallel mediators: total indirect effect and pairwise contrasts
+        if len(lst) < 2:
+            continue
+        g += 1
+        defined.append(f"total_indirect_{s}{g} := " + " + ".join(e for _, e in lst))
+        for i1 in range(len(lst)):
+            for i2 in range(i1 + 1, len(lst)):
+                defined.append(f"contrast_{s}{lst[i1][0]}_{lst[i2][0]} := {lst[i1][1]} - {lst[i2][1]}")
+    for i, (lvl, x, xw, m, y, values) in enumerate(spec.moderated, 1):
+        s = "w" if lvl == "1" else "b"
+        a = labels.setdefault((s, m, x), f"ma{i}{s}")
+        w = labels.setdefault((s, m, xw), f"mw{i}{s}")
+        b = labels.setdefault((s, y, m), f"mb{i}{s}")
+        defined.append(f"index_modmed_{s}{i} := {w}*{b}")
+        for k, v in enumerate(values, 1):
+            defined.append(f"cond_indirect_{s}{i}_{k} := ({a} + {w}*({fmt_num(v)}))*{b}")
     lines = ["level: 1"] + ["    " + ln for ln in _level_lines(spec.within, "w", labels, load_labels)]
     lines += ["level: 2"] + ["    " + ln for ln in _level_lines(spec.between, "b", labels, load_labels)]
     lines += defined
     return "\n".join(lines)
+
+
+def defined_descriptions(spec: MSEMSpec, value_labels: dict | None = None) -> dict[str, str]:
+    """Plain-language description of every defined parameter build_msem creates (for tables and reports)."""
+    out, lv = {}, {"w": "within", "b": "between"}
+    for k, (yw, xw, yb, xb) in enumerate(spec.contextual, 1):
+        out[f"contextual_{k}"] = f"Contextual effect of {xb} on {yb} (between − within)"
+    groups: dict = {}
+    for j, (lvl, x, m, y) in enumerate(spec.indirect, 1):
+        s = "w" if lvl == "1" else "b"
+        out[f"indirect_{s}{j}"] = f"Indirect effect {x} → {m} → {y} ({lv[s]})"
+        groups.setdefault((s, x, y), []).append((j, m))
+    g = 0
+    for (s, x, y), lst in groups.items():
+        if len(lst) < 2:
+            continue
+        g += 1
+        out[f"total_indirect_{s}{g}"] = f"Total indirect effect {x} → {y} via " + " and ".join(m for _, m in lst) + f" ({lv[s]})"
+        for i1 in range(len(lst)):
+            for i2 in range(i1 + 1, len(lst)):
+                out[f"contrast_{s}{lst[i1][0]}_{lst[i2][0]}"] = f"Contrast: indirect via {lst[i1][1]} minus indirect via {lst[i2][1]}"
+    for i, (lvl, x, xw, m, y, values) in enumerate(spec.moderated, 1):
+        s = "w" if lvl == "1" else "b"
+        out[f"index_modmed_{s}{i}"] = f"Index of moderated mediation ({xw}) for {x} → {m} → {y}"
+        labs = (value_labels or {}).get(i) or [f"moderator = {fmt_num(v)}" for v in values]
+        for k, v in enumerate(values, 1):
+            out[f"cond_indirect_{s}{i}_{k}"] = f"Conditional indirect effect {x} → {m} → {y} at {labs[k - 1]}"
+    return out
 
 
 def check_identification(factors: list[Factor]) -> list[str]:

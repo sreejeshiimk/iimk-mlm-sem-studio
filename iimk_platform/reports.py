@@ -71,14 +71,10 @@ def build_docx(p: Project, versions: dict) -> bytes:
             if r.get("omega"):
                 _table(doc, ["Factor", "ω", "AVE"], [[k, _f(v), _f((r.get("ave") or {}).get(k))] for k, v in r["omega"].items()])
         elif rec.kind == "msem":
-            for s in sem_text.msem_text(r):
-                doc.add_paragraph(s)
+            from iimk_platform import msem_report
+            msem_report.write_section(doc, rec, heading_level=2)
             doc.add_paragraph("Model syntax:").runs[0].bold = True
             doc.add_paragraph(rec.spec["model"])
-            for lvl in (1, 2):
-                doc.add_paragraph(f"Level {lvl} ({'within' if lvl == 1 else 'between'}) loadings and paths").runs[0].bold = True
-                _params(doc, r["params"], ("=~", "~"), lvl)
-            _params(doc, r["params"], (":=",))
         elif rec.kind == "glmm":
             for s in sem_text.glmm_text(r):
                 doc.add_paragraph(s)

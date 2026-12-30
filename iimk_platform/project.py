@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.0"
 
 
 def fingerprint_df(df: pd.DataFrame) -> str:
@@ -68,6 +68,7 @@ class ResultRecord:
     warnings: list[str] = field(default_factory=list)
     interpretation_ai: str | None = None   # optional, user-reviewed, labelled AI-assisted
     notes: str = ""
+    hypotheses: list = field(default_factory=list)   # [{code, text, param, dir}] linked to estimates; evaluated, never edited
 
     def provenance(self, versions: dict) -> dict:
         return {"result_id": self.id, "analysis": self.kind, "created": self.created, "engine": self.engine,
@@ -143,7 +144,7 @@ class Project:
                                   "created": v.created, "parent": v.parent} for v in self.versions],
                "preprocessing_log": self.log,
                "results": [{**r.provenance(versions), "title": r.title, "spec": r.spec, "output": r.output, "warnings": r.warnings,
-                            "notes": r.notes, "ai_interpretation": r.interpretation_ai,
+                            "notes": r.notes, "hypotheses": r.hypotheses, "ai_interpretation": r.interpretation_ai,
                             "ai_label": "AI-assisted text, reviewed by the user" if r.interpretation_ai else None}
                            for r in self.results.values()]}
         return json.dumps(out, indent=2, default=_json_default).encode()

@@ -79,3 +79,59 @@ def kerala_spec_latent():
                    random_intercepts=[{"var": "Achievement", "levels": ["2", "3"]}, {"var": "ENG", "levels": ["2", "3"]}],
                    level2_predictors=[{"target": "ri:Achievement", "x": ["Support_c"]}, {"target": "ri:ENG", "x": ["Support_c"]}],
                    level3_predictors=[{"target": "ri:Achievement", "x": ["Resources_c"]}])
+
+
+# ------------------------------------------------------------------ Konkan Fresh (two-level moderated mediation; fictional, simulated)
+KONKAN_ASSOC = DATA / "konkan_associates.csv"
+KONKAN_STORES = DATA / "konkan_stores.csv"
+KONKAN_ITEMS = {"SC": ["SC1", "SC2", "SC3", "SC4"], "PS": ["PS1", "PS2", "PS3r", "PS4"], "COB": ["COB1", "COB2", "COB3", "COB4"]}
+
+
+def konkan_raw() -> tuple[pd.DataFrame, pd.DataFrame]:
+    return pd.read_csv(KONKAN_ASSOC), pd.read_csv(KONKAN_STORES)
+
+
+def konkan_msem_data() -> pd.DataFrame:
+    """Associates merged with store records; PS3 reverse-coded; leadership and workload centred over stores; product term."""
+    a, s = konkan_raw()
+    s = s.copy()
+    s["SL_c"] = s["Service_Leadership"] - s["Service_Leadership"].mean()
+    s["WL_c"] = s["Workload_Pressure"] - s["Workload_Pressure"].mean()
+    s["SLxWL"] = s["SL_c"] * s["WL_c"]
+    d = a.merge(s, on="Store_ID", how="left")
+    d["PS3r"] = 8 - d["PS3"]
+    return d
+
+
+def konkan_wl_sd() -> float:
+    return float(konkan_raw()[1]["Workload_Pressure"].std())
+
+
+def konkan_msem_spec(sd: float | None = None) -> MSEMSpec:
+    sd = konkan_wl_sd() if sd is None else sd
+    I = KONKAN_ITEMS
+    within = LevelSpec(factors=[Factor("SCw", I["SC"]), Factor("PSw", I["PS"]), Factor("COBw", I["COB"])],
+                       regressions=[("COBw", ["SCw", "PSw"])], covariances=[("SCw", "PSw")])
+    between = LevelSpec(factors=[Factor("SCb", I["SC"]), Factor("PSb", I["PS"]), Factor("COBb", I["COB"])],
+                        regressions=[("SCb", ["SL_c", "WL_c", "SLxWL"]), ("PSb", ["SL_c", "WL_c", "SLxWL"]), ("COBb", ["SCb", "PSb", "SL_c"])],
+                        covariances=[("SCb", "PSb")], zero_residuals=I["SC"] + I["PS"] + I["COB"])
+    return MSEMSpec(within=within, between=between,
+                    indirect=[("2", "SL_c", "SCb", "COBb"), ("2", "SL_c", "PSb", "COBb")],
+                    equal_loadings=[("SCw", "SCb"), ("PSw", "PSb"), ("COBw", "COBb")],
+                    moderated=[("2", "SL_c", "SLxWL", "SCb", "COBb", [-sd, sd]), ("2", "SL_c", "SLxWL", "PSb", "COBb", [-sd, sd])])
+
+
+def konkan_msem_model() -> str:
+    return build_msem(konkan_msem_spec())
+
+
+KONKAN_HYPOTHESES = [
+    {"code": "H1", "text": "Store service leadership is positively related to store service climate.", "param": "~|2|SCb|SL_c", "dir": "+"},
+    {"code": "H2", "text": "Store service leadership is positively related to store psychological safety.", "param": "~|2|PSb|SL_c", "dir": "+"},
+    {"code": "H3", "text": "Service climate mediates the relationship between service leadership and store customer-oriented behaviour.", "param": ":=|indirect_b1", "dir": "+"},
+    {"code": "H4", "text": "Psychological safety mediates the relationship between service leadership and store customer-oriented behaviour.", "param": ":=|indirect_b2", "dir": "+"},
+    {"code": "H5a", "text": "Workload pressure weakens the relationship between service leadership and service climate.", "param": "~|2|SCb|SLxWL", "dir": "-"},
+    {"code": "H5b", "text": "Workload pressure weakens the relationship between service leadership and psychological safety.", "param": "~|2|PSb|SLxWL", "dir": "-"},
+    {"code": "H6a", "text": "The indirect effect through service climate is weaker in stores with higher workload pressure (moderated mediation).", "param": ":=|index_modmed_b1", "dir": "-"},
+    {"code": "H6b", "text": "The indirect effect through psychological safety is weaker in stores with higher workload pressure (moderated mediation).", "param": ":=|index_modmed_b2", "dir": "-"},
+]
