@@ -140,6 +140,101 @@
   }
   /* number formatting shared with lavaan_syntax.fmt_num: 4 decimals, trailing zeros removed */
   function fmtNum(v) { let t = Number(v).toFixed(4).replace(/0+$/, "").replace(/\.$/, ""); return (t === "" || t === "-" || t === "-0") ? "0" : t; }
+  /* ---------- data screening and assumption checks (mirrors sem_text.screening_checks / apa) */
+  function apaNum(x, d = 2) {
+    if (x === null || x === undefined || typeof x !== "number" || !Number.isFinite(x)) return "—";
+    let t = x.toFixed(d);
+    if (t.startsWith("-") && Number(t) === 0) t = t.slice(1);    // a value that rounds to zero carries no sign
+    if (t.startsWith("0.") || t.startsWith("-0.")) t = t.replace("0.", ".");
+    return t.replace("-", "−");
+  }
+  const thou = (n) => Number(n).toLocaleString("en-US");
+  function fitLine(f) {
+    const rob = f["chisq.scaled"] !== undefined && f["chisq.scaled"] !== null;
+    const chi = rob ? f["chisq.scaled"] : f.chisq, df = rob ? (f["df.scaled"] ?? f.df) : f.df, p = rob ? f["pvalue.scaled"] : f.pvalue;
+    const cfi = f["cfi.robust"] ?? f.cfi, tli = f["tli.robust"] ?? f.tli, rmsea = f["rmsea.robust"] ?? f.rmsea, sw = f.srmr_within, sb = f.srmr_between;
+    const ok = [cfi, rmsea, sw].every(v => v !== null && v !== undefined) && cfi >= .95 && (tli || 0) >= .95 && rmsea <= .06 && sw <= .08 && (sb === null || sb === undefined || sb <= .08);
+    const pt = p !== null && p !== undefined && p < .001 ? "< .001" : "= " + apaNum(p, 3);
+    return [`χ²(${apaNum(df, 0)}) = ${apaNum(chi, 2)}, p ${pt}; CFI = ${apaNum(cfi, 3)}, TLI = ${apaNum(tli, 3)}, RMSEA = ${apaNum(rmsea, 3)}, SRMR within = ${apaNum(sw, 3)}, SRMR between = ${apaNum(sb, 3)}`, ok];
+  }
+  function screeningChecks(r) {
+    const S = r.screening, M = r.measurement, out = [];
+    const add = (check, result, criterion, status) => out.push({ check, result, criterion, status });
+    if (S) {
+      const cs = S.cluster_size;
+      add("Data structure", `${thou(S.n_rows)} individuals in ${S.n_clusters} clusters; cluster size ${cs.min}–${cs.max} (median ${apaNum(cs.median, 0)}); ${S.small_clusters} clusters with fewer than 5 members`,
+        "At least 50 clusters is a common recommendation for two-level SEM", S.n_clusters >= 50 ? "ok" : "warn");
+      const mx = Math.max(0, ...S.missing.map(m => m.pct));
+      add("Missing data", `${thou(S.complete_cases)} of ${thou(S.n_rows)} complete cases (${apaNum(100 * S.complete_cases / S.n_rows, 1)}%); at most ${apaNum(mx, 1)}% missing on any variable`,
+        "Under 5% per variable: listwise deletion and FIML give similar results; otherwise prefer FIML", mx < 5 ? "ok" : "warn");
+      if (S.level2_constant && S.level2_constant.length) {
+        const bad = S.level2_constant.filter(c => c.clusters_varying > 0).map(c => c.variable);
+        add("Level-2 variables", !bad.length ? "constant within every cluster" : "vary within clusters: " + bad.join(", "), "A Level-2 variable must take one value per cluster", !bad.length ? "ok" : "fail");
+      }
+      const sk = S.items.map(i => i.skew).filter(v => v !== null), ku = S.items.map(i => i.kurtosis).filter(v => v !== null);
+      if (sk.length) add("Item distributions", `skewness ${apaNum(Math.min(...sk))} to ${apaNum(Math.max(...sk))}; excess kurtosis ${apaNum(Math.min(...ku))} to ${apaNum(Math.max(...ku))}`,
+        "|skewness| < 2 and |kurtosis| < 7 (Curran et al., 1996); MLR standard errors are robust to moderate non-normality",
+        Math.max(...sk.map(Math.abs)) < 2 && Math.max(...ku.map(Math.abs)) < 7 ? "ok" : "warn");
+      const mh = S.mahalanobis;
+      add("Multivariate outliers", `${mh.n_flagged} of ${thou(mh.n)} cases beyond χ²(${mh.df}) at p < .001 (Mahalanobis distance)`, "Flagged cases are inspected, never deleted automatically", mh.n_flagged <= .01 * mh.n ? "ok" : "warn");
+      const ic = S.items.map(i => i.icc1), de = S.items.map(i => i.design_effect);
+      add("Between-cluster variance", `ICC(1) ${apaNum(Math.min(...ic))} to ${apaNum(Math.max(...ic))}; design effects ${apaNum(Math.min(...de), 1)} to ${apaNum(Math.max(...de), 1)}`,
+        "Design effect above 2: the nesting must be modelled (Muthén & Satorra, 1995)", Math.max(...de) > 2 ? "ok" : "warn");
+      const al = S.scales;
+      add("Internal consistency", al.map(s => `${s.scale} α = ${apaNum(s.alpha)}`).join("; "), "α ≥ .70", al.every(s => s.alpha >= .7) ? "ok" : "warn");
+      const itc = al.flatMap(s => Object.entries(s.item_total).map(([k, v]) => [s.scale, k, v]));
+      if (itc.length) {
+        let lo = itc[0]; for (const x of itc) if (x[2] < lo[2]) lo = x;
+        const neg = itc.filter(x => x[2] < 0).map(x => x[1]);
+        add("Item–total correlations", neg.length ? "negative for " + neg.join(", ") : `all positive; lowest ${apaNum(lo[2])} (${lo[1]})`,
+          "≥ .30; a negative value usually means a negatively worded item was not reverse-coded", neg.length ? "fail" : (lo[2] >= .3 ? "ok" : "warn"));
+      }
+      if (S.level2 && S.level2.length) {
+        const vif = Math.max(...S.level2.map(l => l.vif)), no = S.level2.reduce((a, l) => a + l.n_outliers, 0);
+        add("Level-2 predictors", `largest VIF ${apaNum(vif)}; ${no} cluster values with |z| > 3.29`, "VIF < 5 (no harmful collinearity); outlying clusters are inspected, not removed", vif < 5 ? "ok" : "warn");
+      }
+    }
+    if (M) {
+      const [line, ok] = fitLine(M.fit);
+      add("Measurement model (step 1)", (M.converged && M.admissible ? "converged, admissible; " : "NOT admissible; ") + line,
+        "CFI and TLI ≥ .95, RMSEA ≤ .06, SRMR ≤ .08 (Hu & Bentler, 1999)", ok && M.admissible ? "ok" : "warn");
+      const w = M.ave.filter(a => a.level === 1);
+      if (w.length) {
+        add("Convergent validity (within)", w.map(a => `${a.factor} AVE = ${apaNum(a.ave)}, CR = ${apaNum(a.cr)}`).join("; "), "AVE ≥ .50 and CR ≥ .70 (Fornell & Larcker, 1981)",
+          w.every(a => a.ave >= .5 && a.cr >= .7) ? "ok" : "warn");
+        const cw = M.factor_cor.filter(c => c.level === 1).map(c => Math.abs(c["std.all"]));
+        if (cw.length) {
+          const r = w.map(a => Math.sqrt(a.ave));
+          add("Discriminant validity (within)", `√AVE ${apaNum(Math.min(...r))} to ${apaNum(Math.max(...r))}; largest within-level factor correlation ${apaNum(Math.max(...cw))}`,
+            "√AVE of each factor exceeds its correlations with the other factors (Fornell & Larcker, 1981)", Math.min(...r) > Math.max(...cw) ? "ok" : "warn");
+        }
+      }
+      const cb = M.factor_cor.filter(c => c.level === 2);
+      if (cb.length) {
+        let top = cb[0]; for (const c of cb) if (Math.abs(c["std.all"]) > Math.abs(top["std.all"])) top = c;
+        add("Between-level factor correlations", `largest ${apaNum(top["std.all"])} (${top.lhs}–${top.rhs})`, "Below .85: the cluster-level constructs are empirically distinct (Kline, 2016)",
+          Math.abs(top["std.all"]) < .85 ? "ok" : "warn");
+      }
+    }
+    add("Structural model", (r.converged && r.admissible ? "converged, admissible" : "not admissible") + "; " + fitLine(r.fit)[0],
+      "Converged with an admissible solution; fit as for the measurement model", r.admissible ? "ok" : "fail");
+    return out;
+  }
+  /* measurement model of a two-level SEM (mirrors lavaan_syntax.measurement_spec) */
+  function measurementSpec(spec) {
+    const lv = (L) => { const f = (L.factors || []); const names = f.map(x => x.name); const cov = [];
+      names.forEach((a, i) => names.slice(i + 1).forEach(b => cov.push([a, b])));
+      return { factors: f, regressions: [], covariances: cov, zero_residuals: (L.zero_residuals || []).slice() }; };
+    if (!(spec.within.factors || []).length || !(spec.between.factors || []).length) return null;
+    return { within: lv(spec.within), between: lv(spec.between), equal_loadings: (spec.equal_loadings || []).slice(), contextual: [], indirect: [], moderated: [] };
+  }
+  /* what the R script screens (mirrors lavaan_syntax.screen_spec) */
+  function screenSpec(spec, columns) {
+    const items = new Set((spec.within.factors || []).flatMap(f => f.items)), l2 = [], cols = new Set(columns);
+    for (const [y, xs] of (spec.between.regressions || [])) for (const x of [y, ...xs]) if (cols.has(x) && !items.has(x) && !l2.includes(x)) l2.push(x);
+    const scales = {}; (spec.within.factors || []).forEach(f => (scales[f.name.endsWith("w") ? f.name.slice(0, -1) : f.name] = f.items.slice()));
+    return { scales, level2: l2 };
+  }
   /* plain-language descriptions of the defined parameters (mirrors lavaan_syntax.defined_descriptions) */
   function definedDescriptions(spec, valueLabels) {
     const out = {}, lv = { w: "within", b: "between" };
@@ -324,7 +419,7 @@
     return null;
   }
 
-  const api = { IDENT, isName, validateSyntax, buildCFA, buildMSEM, checkSpec, fmtNum, definedDescriptions, detectDelimiter, parseDelimited, tableFromRows, tableFromObjects,
+  const api = { IDENT, isName, validateSyntax, buildCFA, buildMSEM, checkSpec, fmtNum, definedDescriptions, measurementSpec, screenSpec, screeningChecks, apaNum, detectDelimiter, parseDelimited, tableFromRows, tableFromObjects,
     toCSV, mergeLevel2, describe, icc1, clusterSummary, variesWithin, clusterValues, clusterLevelMean, fmt, fmtP, fmtR, stars, judge };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SEMCORE = api;
