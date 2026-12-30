@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Case: Service Under Pressure (Konkan Fresh) · IIM Kozhikode MLM &amp; SEM Studio</title>
+<meta name="description" content="A research case on moderated multilevel mediation (two-level SEM with two mediators and a store-level moderator) for the IIM Kozhikode MLM &amp; SEM Studio: 2,870 associates in 150 stores of a fictional coastal supermarket chain.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 40 40%27%3E%3Crect width=%2740%27 height=%2740%27 rx=%278%27 fill=%27%23132a46%27/%3E%3Ccircle cx=%2714%27 cy=%2722%27 r=%278%27 fill=%27none%27 stroke=%27%23e2b13c%27 stroke-width=%272.4%27/%3E%3Ccircle cx=%2726%27 cy=%2722%27 r=%278%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%272.4%27/%3E%3C/svg%3E">
+<style>
+:root{--ink:#16202c;--ink2:#3d4a5a;--muted:#6b7686;--line:#dde3ea;--bg:#f5f7fa;--navy:#132a46;--blue:#0054A5;--accent:#b8892b;--soft:#f7efdd;--info:#e7f0fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.62 "Source Sans 3","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+header.top{background:var(--navy);color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header.top a{color:#fff;text-decoration:none;font-weight:600}
+header.top .sp{flex:1}
+header.top .btn{background:#e2b13c;color:#132a46;border-radius:999px;padding:6px 16px;font-size:.92rem}
+main{max-width:920px;margin:0 auto;padding:28px 24px 60px}
+.paper{background:#fff;border:1px solid var(--line);border-radius:12px;padding:44px 52px;box-shadow:0 1px 2px rgba(16,32,52,.06),0 4px 14px rgba(16,32,52,.05)}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,"Times New Roman",serif;color:var(--navy);line-height:1.25}
+h1{font-size:2rem;margin:.2rem 0 .4rem}
+h2{font-size:1.35rem;margin:2.2rem 0 .6rem;padding-top:.6rem;border-top:2px solid var(--line)}
+h3{font-size:1.08rem;margin:1.4rem 0 .4rem}
+.kicker{font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;color:#EE4723;font-weight:700}
+.byline{color:var(--muted);font-size:.95rem}
+.note{background:var(--info);border-left:4px solid var(--blue);padding:12px 16px;border-radius:6px;margin:1rem 0;font-size:.95rem}
+.warn{background:var(--soft);border-left:4px solid var(--accent);padding:12px 16px;border-radius:6px;margin:1rem 0;font-size:.95rem}
+table{border-collapse:collapse;width:100%;margin:.8rem 0 1.2rem;font-size:.9rem}
+th,td{border-bottom:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+th{background:#eef3f9;color:var(--navy);font-weight:700}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+blockquote{margin:1rem 0;padding:6px 18px;border-left:3px solid #c9d4e2;color:var(--ink2);font-style:italic}
+.exhibit{font-weight:700;color:var(--navy);font-size:.95rem;text-align:left;caption-side:top;padding:0 0 6px}
+table{margin-top:1.4rem}
+.src{font-size:.8rem;color:var(--muted);margin-top:-.6rem}
+.dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:1rem 0}
+.dl a{display:block;border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-decoration:none;color:var(--ink);background:#fafcfe}
+.dl a b{display:block;color:var(--blue)}
+.dl a small{color:var(--muted)}
+ol.tasks>li{margin-bottom:.7rem}
+.fill td{height:34px}
+code{background:#f1f4f8;padding:1px 5px;border-radius:4px;font-size:.88em}
+.foot{color:var(--muted);font-size:.82rem;text-align:center;margin-top:28px}
+@media screen and (max-width:700px){.paper{padding:26px 20px}table{display:block;overflow-x:auto}code{word-break:break-all}}
+@media print{
+  body{background:#fff;font-size:10.2pt}
+  header.top,.noprint,.foot{display:none!important}
+  main{max-width:none;padding:0}
+  .paper{border:0;box-shadow:none;padding:0}
+  h2{break-after:avoid;page-break-after:avoid}
+  .note,.warn,tr{break-inside:avoid}
+  table.small{break-inside:avoid}
+  .pb{break-before:page}
+  a{color:inherit;text-decoration:none}
+}
+
+.fig{margin:1.2rem 0;text-align:center}.fig svg{max-width:100%;height:auto}
+.figcap{font-size:.88rem;color:var(--ink2);text-align:left;margin-top:.3rem}
+.hyp{border:1px solid var(--line);border-radius:10px;padding:4px 16px;margin:.8rem 0;background:#fbfcfe}
+.hyp p{margin:.55rem 0}.hyp b{color:var(--navy)}
+.steps{counter-reset:s}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.two>div{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:#fbfcfe;font-size:.92rem}
+.two h4{margin:.2rem 0 .4rem;color:var(--navy);font-size:.95rem}
+.refs p{font-size:.88rem;padding-left:1.6em;text-indent:-1.6em;margin:.35rem 0}
+.cover{border-bottom:2px solid var(--line);padding-bottom:10px;margin-bottom:6px}
+@media screen and (max-width:700px){.two{grid-template-columns:1fr}}
+@media print{.fig{break-inside:avoid}.hyp{break-inside:avoid}.two{break-inside:avoid}}
+body.bw{--navy:#000;--blue:#333;--accent:#555;--soft:#f4f4f4;--info:#f4f4f4}
+body.bw .kicker{color:#000}body.bw th{background:#eee;color:#000}body.bw svg *{filter:grayscale(1)}
+body.bw .note,body.bw .warn{border-left-color:#555}
+
+</style>
+</head>
+<body>
+<header class="top">
+  <a href="index.html">IIM Kozhikode MLM &amp; SEM Studio</a>
+  <span class="sp"></span>
+  <a href="cases.html">Cases</a> <a href="sem.html">Multilevel SEM</a> <a class="btn" href="sem.html">Open the SEM engine →</a>
+</header>
+<main>
+<div class="paper">
+<div class="cover">
+<div class="kicker">IIM Kozhikode · Research case in multilevel structural equation modelling</div>
+<h1>Service Under Pressure: Leadership, Climate and Psychological Safety at Konkan Fresh</h1>
+<p class="byline">Prepared by Prof. Sreejesh S., IIM Kozhikode, for teaching and research training with the IIM Kozhikode MLM &amp; SEM Studio. December 2026.</p>
+</div>
+<div class="warn"><b>Teaching case.</b> Konkan Fresh Retail Pvt. Ltd., its people and its data are fictional. The data were simulated to resemble the employee survey, supervisor ratings and store records of a regional supermarket chain, including realistic measurement error, missing answers and imperfect model fit. Any resemblance to a real company is coincidental.</div>
+
+<div class="dl noprint">
+  <a href="data/konkan_associates.csv" download><b>Associate file (CSV)</b><small>2,870 associates · survey and supervisor ratings</small></a>
+  <a href="data/konkan_stores.csv" download><b>Store file (CSV)</b><small>150 stores · leadership, workload, mystery shopper</small></a>
+  <a href="data/Konkan_Fresh_MSEM_Data.xlsx" download><b>Both files + codebook (Excel)</b><small>sheets Associates, Stores, Codebook</small></a>
+  <a href="Konkan_Fresh_Case.pdf" download><b>Case (PDF, colour)</b><small>for reading and printing</small></a>
+  <a href="Konkan_Fresh_Case_BW.pdf" download><b>Case (PDF, black and white)</b><small>for photocopying</small></a>
+  <a href="sem.html"><b>Open the Multilevel SEM page</b><small>Data → "Konkan Fresh — raw (prepare it yourself)"</small></a>
+</div>
+
+<h2>1. The scores that would not line up</h2>
+<p>On a humid Monday in December 2026, Anjali Kamat, Chief Operating Officer of Konkan Fresh, laid the quarter's mystery-shopper report on the table in the Panaji head office. The chain's 150 supermarkets, strung along the coast from Alibag to Kozhikode, had been visited by trained shoppers who scored each store from 0 to 100 on greeting, product advice, courtesy under pressure and problem resolution. The chain average was a respectable 72. The range was not: one Super store in Margao scored 91; an Express store two hours north scored 53.</p>
+<p>"Same prices, same planograms, same training manual," Anjali said. "So why do customers meet two different companies?"</p>
+<p>Two of her senior colleagues had ready answers, and they were not the same answer.</p>
+
+<h2>2. Two explanations, one budget</h2>
+<p><b>Vikram Naik, Head of Store Operations,</b> blamed workload. Footfall had grown faster than staffing since the pandemic, and in the busiest stores an associate now served more than 25 customers an hour at peak. "You cannot coach people into smiling when the queue is out of the door. Fund 300 more front-line hires and the scores will follow."</p>
+<p><b>Dr. Meera Shenoy, Head of People,</b> blamed, or rather credited, the store manager. Her team's exit interviews kept returning to the same point: in some stores the manager talked about service every morning, removed obstacles and backed associates who bent a rule for a customer; in others, mistakes were punished and nobody raised a problem. "Leadership shapes two things: a climate in which service is what the store is about, and a team in which people feel safe to take the initiative. Those two things show up in how associates treat customers." She proposed a nine-month <i>Service Leadership Academy</i> for all store managers.</p>
+<p>The finance team allowed one of the two proposals in the coming year, or a smaller version of both. Anjali asked the People Analytics unit, led by Rahul D'Souza, to test the competing explanations with data the company already held. "And I want to know whether they are really competing. If workload is high, does good leadership still help, or does it get swamped?"</p>
+
+<h2>3. Konkan Fresh in brief</h2>
+<p>Konkan Fresh was founded in Ratnagiri in 2009 as a single grocery store and grew into a regional chain known for fresh fish, local produce and long opening hours. By 2026 it operated 150 stores in 16 towns across four regions and three formats, with about 2,900 front-line associates working as cashiers, floor associates and fresh-counter staff. Store managers have considerable discretion over daily briefings, rotas and how they handle complaints and staff mistakes.</p>
+<table class="small"><caption class="exhibit">Exhibit 1. Stores by region and format</caption>
+<tr><th>Region</th><th class="n">Stores</th><th>Format</th><th class="n">Stores</th></tr>
+<tr><td>North Kerala</td><td class="n">50</td><td>Express (small neighbourhood store)</td><td class="n">46</td></tr>
+<tr><td>Goa</td><td class="n">42</td><td>Super (standard supermarket)</td><td class="n">66</td></tr>
+<tr><td>Konkan Coast</td><td class="n">37</td><td>Hyper (large format)</td><td class="n">38</td></tr>
+<tr><td>Coastal Karnataka</td><td class="n">21</td><td></td><td></td></tr>
+<tr><td><b>Total</b></td><td class="n"><b>150</b></td><td></td><td class="n"><b>150</b></td></tr>
+</table>
+
+<h2>4. The thinking behind the study</h2>
+<p>Rahul's team turned the two explanations into a model that both executives agreed was fair. It rests on three established ideas.</p>
+<h3>4.1 Leadership works through the climate it creates</h3>
+<p>Service climate is employees' shared perception that service quality is expected, supported and rewarded in their unit. Units with a stronger service climate deliver better service and earn better customer evaluations (Schneider, White &amp; Paul, 1998), and service climate links unit-level leadership to individual employees' service performance (Liao &amp; Chuang, 2004). A store manager who sets service goals, provides tools and recognises good service should therefore build a stronger climate, which in turn should lift associates' customer-oriented behaviour.</p>
+<h3>4.2 Leadership also works through psychological safety</h3>
+<p>Psychological safety is a shared belief that the team is safe for interpersonal risk-taking: asking for help, admitting a mistake, trying something new (Edmondson, 1999). Serving a demanding customer often requires exactly that, for instance stepping outside a script or calling a colleague for help. Leaders shape safety through how they react to errors and questions. Safety is therefore a second, distinct route from leadership to service behaviour.</p>
+<h3>4.3 Workload drains what leadership builds</h3>
+<p>The job demands–resources model (Bakker &amp; Demerouti, 2007) treats leadership as a resource and workload as a demand. High demands use up the energy that resources would otherwise turn into motivation and discretionary effort. In very busy stores, then, the same leadership should do less to build climate and safety, so its indirect effect on service behaviour should be weaker. This was the point on which Vikram and Meera could both be right.</p>
+<h3>4.4 Why the levels matter</h3>
+<p>Leadership and workload are properties of the <i>store</i>. Service climate and psychological safety are measured by asking each <i>associate</i>, but the theory treats them as shared store properties. Customer-oriented behaviour is rated for each associate by their supervisor. Associates in the same store are not independent observations. A model that ignores the nesting understates standard errors, and one that averages everything to the store level throws away the information about individuals and their measurement error. A <b>two-level structural equation model</b> separates each associate-level variable into a within-store part and a between-store part. It models measurement error with latent factors at both levels and tests the store-level mechanism where it lives: this is a "2-1-1" multilevel mediation (Preacher, Zyphur &amp; Zhang, 2010).</p>
+
+<div class="fig">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" font-family="Source Sans 3, Segoe UI, Arial, sans-serif" font-size="14">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0L10,5L0,10z" fill="#132a46"/></marker></defs>
+<rect x="8" y="8" width="744" height="236" rx="10" fill="#f3f7fc" stroke="#c9d6e6"/>
+<text x="20" y="30" font-weight="700" fill="#132a46">Store level (Level 2, 150 stores)</text>
+<rect x="30" y="112" width="150" height="50" rx="6" fill="#fff" stroke="#132a46" stroke-width="1.6"/><text x="105" y="135" text-anchor="middle" font-weight="700" fill="#132a46">Service</text><text x="105" y="152" text-anchor="middle" font-weight="700" fill="#132a46">leadership (SL)</text>
+<ellipse cx="370" cy="78" rx="96" ry="30" fill="#e7f0fa" stroke="#1d4f86" stroke-width="1.6"/><text x="370" y="74" text-anchor="middle" font-weight="700" fill="#132a46">Service climate</text><text x="370" y="92" text-anchor="middle" font-size="12" fill="#3d4a5a">(SC, store part)</text>
+<ellipse cx="370" cy="196" rx="96" ry="30" fill="#e7f0fa" stroke="#1d4f86" stroke-width="1.6"/><text x="370" y="192" text-anchor="middle" font-weight="700" fill="#132a46">Psychological safety</text><text x="370" y="210" text-anchor="middle" font-size="12" fill="#3d4a5a">(PS, store part)</text>
+<ellipse cx="640" cy="137" rx="100" ry="32" fill="#e7f0fa" stroke="#1d4f86" stroke-width="1.6"/><text x="640" y="133" text-anchor="middle" font-weight="700" fill="#132a46">Customer-oriented</text><text x="640" y="151" text-anchor="middle" font-weight="700" fill="#132a46">behaviour (COB)</text>
+<line x1="180" y1="128" x2="276" y2="90" stroke="#132a46" stroke-width="2" marker-end="url(#a)"/><text x="215" y="96" fill="#132a46" font-weight="700">H1</text>
+<line x1="180" y1="148" x2="276" y2="186" stroke="#132a46" stroke-width="2" marker-end="url(#a)"/><text x="215" y="190" fill="#132a46" font-weight="700">H2</text>
+<line x1="466" y1="86" x2="550" y2="120" stroke="#132a46" stroke-width="2" marker-end="url(#a)"/>
+<line x1="466" y1="188" x2="550" y2="154" stroke="#132a46" stroke-width="2" marker-end="url(#a)"/>
+<text x="480" y="62" font-size="12.5" fill="#132a46">H3: SL → SC → COB</text><text x="480" y="226" font-size="12.5" fill="#132a46">H4: SL → PS → COB</text>
+<rect x="150" y="262" width="170" height="50" rx="6" fill="#fff" stroke="#b8892b" stroke-width="1.8"/><text x="235" y="285" text-anchor="middle" font-weight="700" fill="#7a5a14">Workload</text><text x="235" y="302" text-anchor="middle" font-weight="700" fill="#7a5a14">pressure (WL)</text>
+<line x1="226" y1="262" x2="226" y2="114" stroke="#b8892b" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#a)"/>
+<line x1="244" y1="262" x2="244" y2="174" stroke="#b8892b" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#a)"/>
+<text x="330" y="292" fill="#7a5a14" font-weight="700">H5a/H5b (first-stage moderation)</text><text x="330" y="310" fill="#7a5a14" font-weight="700">H6a/H6b (moderated mediation)</text>
+</svg>
+<div class="figcap"><b>Exhibit 2. Conceptual model.</b> All paths are tested at the store level; the associate-level (within-store) relations of SC and PS with COB are estimated alongside them. Solid arrows: hypothesised effects; dashed arrows: workload weakens the leadership paths.</div>
+</div>
+
+<h2>5. Hypotheses</h2>
+<div class="hyp">
+<p><b>H1.</b> Store service leadership is positively related to store service climate.</p>
+<p><b>H2.</b> Store service leadership is positively related to store psychological safety.</p>
+<p><b>H3.</b> Service climate mediates the relationship between service leadership and store customer-oriented behaviour.</p>
+<p><b>H4.</b> Psychological safety mediates the relationship between service leadership and store customer-oriented behaviour.</p>
+<p><b>H5.</b> Workload pressure weakens the relationship between service leadership and (a) service climate and (b) psychological safety.</p>
+<p><b>H6.</b> The indirect effect of service leadership on customer-oriented behaviour is weaker in stores with higher workload pressure, (a) through service climate and (b) through psychological safety (moderated mediation).</p>
+<p><b>Research questions.</b> RQ1: Is one route (climate or safety) stronger than the other? RQ2: Does leadership have a direct effect on customer-oriented behaviour beyond the two mediators?</p>
+</div>
+
+<h2>6. The data</h2>
+<p>People Analytics assembled two files from the October 2026 engagement survey, the half-yearly supervisor appraisal and the store information system. Associates answered the climate and safety items anonymously, but each record carries the store code. Supervisors rated each associate's customer-oriented behaviour separately, so predictor and outcome come from different sources (reducing common-method bias). Service leadership was rated by each store's regional manager. Workload is objective: customers served per staff hour from point-of-sale and rota data, averaged over the quarter.</p>
+<table><caption class="exhibit">Exhibit 3. Structure of the data</caption>
+<tr><th>File</th><th>Unit</th><th class="n">Rows</th><th>Key</th><th>Main contents</th></tr>
+<tr><td>konkan_associates.csv</td><td>Associate (Level 1)</td><td class="n">2,870</td><td>Store_ID</td><td>Gender, age, tenure, role, shift; SC1–SC4, PS1–PS4 (self-report); COB1–COB4 (supervisor-rated)</td></tr>
+<tr><td>konkan_stores.csv</td><td>Store (Level 2)</td><td class="n">150</td><td>Store_ID</td><td>Region, town, format, store age, sales area, manager tenure, service leadership, workload pressure, mystery-shopper score</td></tr>
+</table>
+<p class="src">Stores have 9 to 34 associates in the file (mean 19.1). Between 6 and 19 answers are missing per item, as in any real HR extract. Associates: 55.8% women; mean age 26.7 years; mean tenure 22 months; 1,189 cashiers, 989 floor associates, 692 fresh-counter staff.</p>
+
+<table class="small"><caption class="exhibit">Exhibit 4. Codebook (all items on 1 = strongly disagree to 7 = strongly agree)</caption>
+<tr><th>Variable</th><th>Level</th><th>Description</th></tr>
+<tr><td>SC1–SC4</td><td>1</td><td><b>Service climate</b>: (1) In my store, we are recognised for delivering superior service. (2) My store has the tools and support needed to serve customers well. (3) Service quality is discussed in every team briefing. (4) Customer complaints are resolved quickly in my store.</td></tr>
+<tr><td>PS1–PS4</td><td>1</td><td><b>Psychological safety</b>: (1) In my team it is safe to take a risk with a customer request. (2) Members of my team are able to bring up problems and tough issues. (3) <i>If you make a mistake in this team, it is often held against you</i> (negatively worded: reverse before use). (4) It is easy to ask other members of this team for help.</td></tr>
+<tr><td>COB1–COB4</td><td>1</td><td><b>Customer-oriented behaviour</b>, rated by the supervisor. The associate: (1) tries to find out what a customer needs; (2) recommends products that match the customer's need; (3) stays courteous with demanding customers; (4) follows up so that the customer's problem is solved.</td></tr>
+<tr><td>Service_Leadership</td><td>2</td><td>Store manager's service leadership, rated by the regional manager (mean of six items, 1–7)</td></tr>
+<tr><td>Workload_Pressure</td><td>2</td><td>Customers served per staff hour, quarterly average (POS and rota data)</td></tr>
+<tr><td>Mystery_Shopper_Score</td><td>2</td><td>Mystery-shopper service score in the following quarter (0–100); not in the model, for validation and discussion</td></tr>
+<tr><td>Region, Town, Format, Store_Age_Years, Sales_Area_sqft, Manager_Tenure_Years</td><td>2</td><td>Store descriptors (possible controls)</td></tr>
+<tr><td>Gender, Age, Tenure_Months, Role, Shift</td><td>1</td><td>Associate descriptors (possible controls)</td></tr>
+</table>
+
+<table class="small"><caption class="exhibit">Exhibit 5. Store-level variables (150 stores)</caption>
+<tr><th>Variable</th><th class="n">Mean</th><th class="n">SD</th><th class="n">Min</th><th class="n">Max</th></tr>
+<tr><td>Service leadership (1–7)</td><td class="n">4.87</td><td class="n">0.80</td><td class="n">3.00</td><td class="n">7.00</td></tr>
+<tr><td>Workload pressure (customers per staff hour)</td><td class="n">19.16</td><td class="n">4.27</td><td class="n">7.60</td><td class="n">29.60</td></tr>
+<tr><td>Mystery-shopper score (0–100)</td><td class="n">72.34</td><td class="n">7.16</td><td class="n">52.80</td><td class="n">90.90</td></tr>
+<tr><td>Store manager tenure (years)</td><td class="n">4.24</td><td class="n">2.92</td><td class="n">0.30</td><td class="n">16.70</td></tr>
+<tr><td>Sales area (sq ft)</td><td class="n">5,613</td><td class="n">2,422</td><td class="n">2,420</td><td class="n">10,830</td></tr>
+</table>
+
+<h2>7. Your assignment</h2>
+<p>You are a member of Rahul's team. Test the model in the IIM Kozhikode MLM &amp; SEM Studio and write a research-grade report and a one-page recommendation for Anjali. Either edition works and gives the same estimates:</p>
+<div class="two">
+<div><h4>Website (no installation)</h4>Open <b>Multilevel SEM</b> on the site. R and lavaan run in your browser. The first visit downloads about 30 MB, so use a computer.</div>
+<div><h4>Studio (server edition)</h4>Home → <b>Konkan Fresh (raw, merged)</b>, then the Data and Multilevel SEM pages. It adds a Word report and a project log.</div>
+</div>
+<div class="note"><b>Answer key on demand.</b> Both editions also offer an <i>analysis-ready</i> version of the data and a ready-made case model. Use them to check your work only after you have built your own.</div>
+
+<h3>Part A · Understand the data (individually)</h3>
+<ol class="tasks">
+<li>Load the raw case data (both files are merged on <code>Store_ID</code>). Confirm the number of associates, stores and associates per store. Why can associates in the same store not be treated as independent observations?</li>
+<li>Which variables are Level 1 and which are Level 2? Which associate-level constructs does the theory treat as <i>shared</i> store properties, and what does that imply for the level at which H1–H6 must be tested?</li>
+</ol>
+<h3>Part B · Prepare the variables</h3>
+<ol class="tasks" start="3">
+<li>Reverse-code PS3 (new column <code>PS3r</code> = 8 − PS3). Why is this needed before building the safety factor?</li>
+<li>Centre <code>Service_Leadership</code> and <code>Workload_Pressure</code> <b>over stores</b> (each store counted once) as <code>SL_c</code> and <code>WL_c</code>. Then create their product <code>SLxWL</code> = SL_c × WL_c. Explain why centring makes the main effects interpretable and why a store-level variable should not be centred at the associate-level mean.</li>
+</ol>
+<h3>Part C · Measurement model</h3>
+<ol class="tasks" start="5">
+<li>Specify within-store factors SCw, PSw, COBw and between-store factors SCb, PSb, COBb, each with its four items. Constrain loadings to be equal across levels. Report the item ICCs: how much of each item's variance lies between stores?</li>
+<li>If between-level residual variances of the items are estimated near or below zero, fix them at zero and state your reason. Report standardised loadings and within-level composite reliability (ω).</li>
+</ol>
+<h3>Part D · Structural model and effects</h3>
+<ol class="tasks" start="7">
+<li>Within stores, regress COBw on SCw and PSw (and let SCw and PSw covary). Between stores, regress SCb and PSb on SL_c, WL_c and SLxWL; regress COBb on SCb, PSb and SL_c (direct effect); let SCb and PSb covary.</li>
+<li>Define the two indirect effects SL_c → SCb → COBb and SL_c → PSb → COBb. The platform adds their total and contrast automatically.</li>
+<li>Add two moderated mediations (product SLxWL; values −1 SD and +1 SD of workload, i.e. −4.27 and +4.27 on the centred scale). Label them <i>low</i> and <i>high workload pressure</i>. Use 20,000 Monte Carlo draws. Estimate the model with MLR.</li>
+</ol>
+<h3>Part E · Interpret</h3>
+<ol class="tasks" start="10">
+<li>Judge model fit at both levels (CFI, TLI, RMSEA, SRMR within and between). What does SRMR between tell you that the other indices do not?</li>
+<li>Complete Exhibit 6. For each hypothesis, give the estimate, its 95% interval (Monte Carlo for indirect effects) and your verdict. Why are Monte Carlo intervals preferred to the usual <i>p</i>-value for indirect effects?</li>
+<li>Interpret the index of moderated mediation and the conditional indirect effects at low and high workload. In plain words, how much does the leadership effect on service behaviour shrink in a busy store?</li>
+<li>Answer RQ1 and RQ2. Does the evidence favour full or partial mediation?</li>
+<li>Validation: correlate the store means of the COB items with the next quarter's mystery-shopper score. What does the result say about the business value of the outcome you modelled?</li>
+</ol>
+<h3>Part F · Recommendation and report</h3>
+<ol class="tasks" start="15">
+<li>Generate the publication-ready report (Report &amp; export on the website; Word report in the Studio) and edit it into a results section of no more than 1,500 words plus tables.</li>
+<li>Write a one-page memo to Anjali Kamat. Should Konkan Fresh fund the Service Leadership Academy, more staff, or a combination, and in which stores first? Be explicit about what the data can and cannot show: the study is cross-sectional and observational.</li>
+</ol>
+
+<table class="fill small"><caption class="exhibit">Exhibit 6. Hypothesis summary (complete)</caption>
+<tr><th style="width:9%">Hypothesis</th><th style="width:31%">Parameter</th><th style="width:14%">Estimate</th><th style="width:24%">95% interval</th><th>Supported?</th></tr>
+<tr><td>H1</td><td>SCb ← SL_c</td><td></td><td></td><td></td></tr>
+<tr><td>H2</td><td>PSb ← SL_c</td><td></td><td></td><td></td></tr>
+<tr><td>H3</td><td>indirect via SCb</td><td></td><td></td><td></td></tr>
+<tr><td>H4</td><td>indirect via PSb</td><td></td><td></td><td></td></tr>
+<tr><td>H5a</td><td>SCb ← SLxWL</td><td></td><td></td><td></td></tr>
+<tr><td>H5b</td><td>PSb ← SLxWL</td><td></td><td></td><td></td></tr>
+<tr><td>H6a</td><td>index of moderated mediation (SC)</td><td></td><td></td><td></td></tr>
+<tr><td>H6b</td><td>index of moderated mediation (PS)</td><td></td><td></td><td></td></tr>
+<tr><td>RQ1</td><td>contrast of indirect effects</td><td></td><td></td><td></td></tr>
+<tr><td>RQ2</td><td>COBb ← SL_c (direct)</td><td></td><td></td><td></td></tr>
+</table>
+
+<h3>Questions for class discussion</h3>
+<ol>
+<li>Why not simply average every variable to the store level and run regressions on 150 rows? What would be lost, and what could go wrong?</li>
+<li>Service leadership was rated by regional managers and COB by supervisors. Which alternative explanations does this design rule out, and which remain?</li>
+<li>Vikram and Meera each claimed to be right. After your analysis, in what sense are they both right?</li>
+</ol>
+
+<h3>What to hand in</h3>
+<ul>
+<li>The completed Exhibit 6 and answers to tasks 1–14.</li>
+<li>The edited results section with tables, and the exported model syntax or R script.</li>
+<li>The one-page memo.</li>
+</ul>
+
+<h2>References</h2>
+<div class="refs">
+<p>Bakker, A. B., &amp; Demerouti, E. (2007). The job demands–resources model: State of the art. <i>Journal of Managerial Psychology, 22</i>(3), 309–328.</p>
+<p>Edmondson, A. (1999). Psychological safety and learning behavior in work teams. <i>Administrative Science Quarterly, 44</i>(2), 350–383.</p>
+<p>Hayes, A. F. (2015). An index and test of linear moderated mediation. <i>Multivariate Behavioral Research, 50</i>(1), 1–22.</p>
+<p>Liao, H., &amp; Chuang, A. (2004). A multilevel investigation of factors influencing employee service performance and customer outcomes. <i>Academy of Management Journal, 47</i>(1), 41–58.</p>
+<p>Preacher, K. J., &amp; Selig, J. P. (2012). Advantages of Monte Carlo confidence intervals for indirect effects. <i>Communication Methods and Measures, 6</i>(2), 77–98.</p>
+<p>Preacher, K. J., Zyphur, M. J., &amp; Zhang, Z. (2010). A general multilevel SEM framework for assessing multilevel mediation. <i>Psychological Methods, 15</i>(3), 209–233.</p>
+<p>Schneider, B., White, S. S., &amp; Paul, M. C. (1998). Linking service climate and customer perceptions of service quality: Test of a causal model. <i>Journal of Applied Psychology, 83</i>(2), 150–163.</p>
+</div>
+</div>
+<p class="foot">© 2026 IIM Kozhikode · Case prepared by Prof. Sreejesh S. for teaching with the IIM Kozhikode MLM &amp; SEM Studio. Fictional company; simulated data.</p>
+</main>
+</body>
+</html>
