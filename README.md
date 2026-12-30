@@ -1,4 +1,4 @@
-# IIM Kozhikode MLM & SEM Studio — v2.2.0
+# IIM Kozhikode MLM & SEM Studio — v2.3.0
 
 A teaching-friendly, research-grade platform for **hierarchical linear models (HLM)**, **generalized mixed models (GLMM)**,
 **confirmatory factor analysis (CFA)**, **two-level structural equation models (multilevel SEM)** and, in the server edition,
@@ -8,6 +8,20 @@ Developed by Prof. Sreejesh S., IIM Kozhikode.
 Every coefficient, standard error, fit index and variance component comes from an established statistical engine:
 the IIMK MLM engine (statsmodels, benchmarked against lme4), **lme4 / lmerTest**, **lavaan / semTools** and **OpenMx**. Optional AI
 explanations can only describe those verified numbers, and are checked against them.
+
+## New in 2.3.0: moderated multilevel mediation and publication-ready reports
+
+* **Moderated mediation in two-level SEM** (both editions): first-stage moderation with a product term, the **index of moderated
+  mediation** and **conditional indirect effects** at chosen moderator values (with labels such as "low workload, −1 SD"); for parallel
+  mediators the **total indirect effect** and pairwise **contrasts** are added automatically.
+* **Monte Carlo confidence intervals** for every defined effect (`semTools::monteCarloCI`, 20,000 draws, fixed seed), alongside delta-method CIs.
+* **Data tools**: centring a Level-2 variable over clusters (each cluster counted once) and product (interaction) terms, logged as dataset versions.
+* **Hypotheses** linked to the parameters that test them; support is judged from the intervals, never set by hand.
+* **Publication-ready report** (APA 7): Studio → Word; website → HTML/PDF. Method, results write-up, hypothesis tests, and tables of descriptives and
+  ICCs, fit, loadings at both levels with within-level ω, structural paths, and indirect/conditional effects with Monte Carlo CIs.
+* **New research case: Konkan Fresh** (`web/case-konkan.html`, `sample_data/konkan_*`): 2,870 associates in 150 stores; leadership → service
+  climate and psychological safety → customer-oriented behaviour, moderated by workload. Generator: `tools/generate_konkan_data.py`;
+  sample report: `tools/make_konkan_sample_report.py`; tests: `tests/test_konkan.py`, `tests/e2e_web_konkan.py`, `tests/e2e_studio_konkan.py`.
 
 ## Two editions
 
