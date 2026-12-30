@@ -7,13 +7,13 @@
 
 ## 1. Home
 
-Name the project, load an example dataset, and check the **System status** (R and package availability). Examples:
+Name the project, load the example case, and check the **System status** (R and package availability). The example case is
+**Konkan Fresh** (fictional, simulated): 2,870 store associates in 150 supermarkets; the case is on the website's Cases page.
 
 | Button | Data | Use it for |
 |---|---|---|
-| Classroom study | 2,444 students, 100 classrooms | HLM basics, cross-level interaction with a categorical moderator |
-| Sahya FinServ (HLM) | 1,878 RMs, 120 branches, merged with branch records | The case exercise (HLM) |
-| Sahya FinServ (MSEM-ready) | Same data with SE4r, CC3r, `Coaching` (0/1) and `Target` = target achievement / 10 | CFA and two-level SEM |
+| Konkan Fresh (raw, merged) | Associate survey and supervisor ratings merged with store records | Doing the case yourself (prepare the variables on the Data page) |
+| Konkan Fresh (analysis-ready) | The same, plus PS3r = 8 − PS3, SL_c and WL_c centred over stores, and SLxWL = SL_c × WL_c, each logged as a dataset version | Checking your work; the Multilevel SEM page then loads the case model and hypotheses |
 
 ## 2. Data
 
@@ -46,41 +46,28 @@ when clusters are few. Download the APA Word/PDF report, Excel tables and figure
 quadrature. Coefficients are on the link scale; odds/rate ratios are cluster-specific (conditional) effects. The latent-scale ICC is reported
 for logistic models; Poisson models report dispersion instead of an ICC.
 
-## 5. Multilevel SEM — worked example (Sahya FinServ)
+## 5. Multilevel SEM — worked example (Konkan Fresh)
 
-1. Home → **Sahya FinServ (MSEM-ready)**. 2. Multilevel SEM → **Load the Sahya teaching model**. 3. Inspect the three builder tabs and the syntax:
+1. Home → **Konkan Fresh (analysis-ready)**. 2. Multilevel SEM → **Load the Konkan Fresh case model**. The builder now holds:
+   * Level 1 (within stores): factors SCw, PSw, COBw (four items each); COBw ← SCw + PSw.
+   * Level 2 (between stores): factors SCb, PSb, COBb with the same loadings (cross-level invariance) and item residuals fixed at zero;
+     SCb and PSb ← SL_c + WL_c + SLxWL; COBb ← SCb + PSb + SL_c.
+   * Two indirect effects (via SCb and via PSb; their total and contrast are added automatically) and two first-stage moderated mediations
+     (product SLxWL; moderator values −1 SD and +1 SD of workload, labelled low and high workload pressure).
+   * Eight hypotheses (H1–H6b) linked to the parameters that test them.
+3. Press **Run the two-level SEM** (about a minute). The platform runs three steps on the same data:
+   * **Data screening and assumption checks**: data structure, missing data, Level-2 constancy, item distributions, multivariate outliers,
+     ICC(1) and design effects, Cronbach's α, item–total correlations, collinearity of the Level-2 predictors. Expected: all 14 checks met.
+   * **Measurement model (step 1)**: χ²(123) = 183.44, CFI .997, RMSEA .012, SRMR .012 within and .026 between; within-level AVE .58–.62,
+     CR .85–.87; √AVE exceeds every within-level factor correlation; the largest store-level factor correlation is .82.
+   * **Structural model**: χ²(152) = 185.34, p = .034, CFI .998, RMSEA .009, SRMR .012 / .033. Indirect effect via climate .166, Monte Carlo
+     95% CI [.069, .266]; via safety .132 [.053, .221]; index of moderated mediation −.020 [−.033, −.009] (climate) and −.010 [−.019, −.001]
+     (safety); all eight hypotheses supported; the direct effect of leadership is not significant.
+4. Download the **Publication-ready report (Word, APA 7)**: Method, preliminary analyses, measurement model, structural model, effects and
+   hypothesis tests, with eight tables. The website's Report & export page produces the same report as HTML/PDF.
 
-```
-level: 1
-    SEw =~ SE1 + L1_1*SE2 + L1_2*SE3 + L1_3*SE4r      # self-efficacy, within branches
-    CCw =~ CC1 + L2_1*CC2 + L2_2*CC3r + L2_3*CC4      # perceived coaching climate, within
-    Target ~ bw1*SEw
-    SEw ~~ CCw
-level: 2
-    SEb =~ SE1 + L1_1*SE2 + L1_2*SE3 + L1_3*SE4r      # same loadings (labels) as within: cross-level invariance
-    CCb =~ CC1 + L2_1*CC2 + L2_2*CC3r + L2_3*CC4      # shared branch coaching climate
-    Target ~ bb1*SEb + b1b*CCb
-    CCb ~ a1b*Coaching                                 # manager style (between-only variable)
-    SE1 ~~ 0*SE1  ... CC4 ~~ 0*CC4                     # between-level residuals fixed at 0 (they were estimated slightly below 0)
-contextual_1 := bb1 - bw1
-indirect_b1 := a1b*b1b
-```
-
-4. **Run** (MLR, listwise). Expected results (lavaan 0.6-17): admissible; χ²(74) = 70.73; CFI = 1.00; RMSEA = .000; SRMR within = .016,
-   SRMR between = .100; 1,696 RMs in 120 branches.
-
-| Effect | Estimate (SE) | Meaning |
-|---|---|---|
-| Within: SE → Target | 0.562 (0.040) | One scale point more confident than colleagues ≈ +5.6 points of target |
-| Between: SE → Target | 0.411 (0.260), n.s. | Branches with more confident RMs are not reliably higher once climate is in the model |
-| Between: Coaching climate → Target | 0.624 (0.134) | Shared climate matters at branch level |
-| Between: Coaching manager → climate | 0.960 (0.060) | Coaching-led branches have a much better climate |
-| Indirect: Coaching → climate → Target | 0.598 (0.130) | ≈ +6.0 points of target, the same size as the HLM coaching effect |
-| Contextual (between − within) | −0.151 (0.268), n.s. | No extra team-confidence effect, as in the HLM |
-
-Teaching points: (a) indicators must appear at level 1 if they vary within clusters; (b) equal loadings are needed before a contextual
-effect is interpretable; (c) fixing a between-level residual at zero is a stated modelling decision; (d) SRMR between = .100 rests on 120
-branches; (e) lavaan reports that one branch had no within-branch variation on CC2.
+Monte Carlo intervals use a fixed seed and the same draws in the Studio and on the website, so both give the same intervals. The reproducible
+R script contains the same Monte Carlo function.
 
 ## 6. Results & export
 
@@ -93,24 +80,23 @@ Optional AI provider, model name, session key (or administrator key), consent an
 
 ## 8. Advanced: three levels and random slopes (server edition)
 
-Use this page for students in classrooms in schools (three levels), for an effect that differs between units (random slope), for a
+Use this page for three levels (e.g. associates in stores in regions), for an effect that differs between units (random slope), for a
 higher-level variable that changes that effect (cross-level moderation), or for a factor measured by items inside such a model.
 
-**Worked example — Kerala Schools Learning Study** (fictional, simulated: 7,299 students, 300 classrooms, 64 schools; codebook in
-`sample_data/kerala_schools_codebook.csv`).
+**Worked example — Konkan Fresh extension.**
 
-1. Press **Load Kerala Schools example (3 levels)**. The data are prepared for you: `Hours_cwc` (study hours minus the classroom mean),
-   `Support_c` (teacher support, centred over classrooms) and `Resources_c` (school resources, centred over schools).
-2. The teaching model appears in the builder and as equations:
-   * Level 1: Achievement = π₀ + π₁·Hours_cwc + β₂·SES + e
-   * Level 2: π₀ = β₀₀ + γ₀₁·Support_c + r₀;  π₁ = γ₁₀ + γ₁₁·Support_c + r₁   (γ₁₁ is the cross-level moderation)
-   * Level 3: β₀₀ = γ₀₀₀ + γ₀₀₁·Resources_c + u₀₀
-3. Press **Estimate the model** (about 40 seconds). Expected results: 7,022 complete cases; 14% of achievement variance between classrooms and
-   24% between schools; study hours 0.784 (SE 0.031); teacher support × study hours 0.295 (SE 0.037): in classrooms with one point more teacher
-   support, each extra weekly hour of study is worth about 0.3 more marks; the slope varies across classrooms (variance 0.027). The lme4 check
-   reproduces every number (largest difference 1.1 × 10⁻⁴; identical log-likelihood).
-4. Press **Teaching model: 3-level SEM with an engagement factor** and estimate again (about 1 minute): engagement (ENG1–ENG4) is a factor with
-   random intercepts for classrooms and schools, predicted by teacher support; its effect on achievement is about 2.4 marks per point.
+1. Press **Load the Konkan Fresh example**. The data are prepared for you, as logged dataset versions: scale means SC_m, PS_m, COB_m and their
+   within-store parts SC_cwc, PS_cwc (scale mean minus the store mean), with SL_c and WL_c centred over stores.
+2. The model appears in the builder and as equations:
+   * Level 1: COB_m = π₀ + π₁·PS_cwc + β₂·SC_cwc + e
+   * Level 2: π₀ = γ₀₀ + γ₀₁·SL_c + γ₀₂·WL_c + r₀;  π₁ = γ₁₀ + γ₁₁·WL_c + r₁   (γ₁₁ is the cross-level moderation)
+3. Press **Estimate the model** (a few seconds). Expected results: 2,735 associates in 150 stores; within-store effect of safety .261
+   (SE .018) and of climate .232 (.018); leadership raises the store's average behaviour (.311, SE .041) and workload lowers it (−.034, SE .007);
+   the safety slope varies little across stores (variance .005, SE .005) and workload does not change it (γ₁₁ ≈ .000, SE .004). The lme4
+   check reproduces every number (largest difference 1.9 × 10⁻⁷). The lesson for the case: workload acts on the store-level leadership
+   mechanism, not on the within-store link between safety and behaviour.
+4. Press **Latent factor with a random intercept (Konkan)**: customer-oriented behaviour becomes a factor of its four items with a store-level
+   random intercept predicted by leadership (.327, SE .041) and workload (−.033, SE .008).
 
 Reading the output: fixed effects first, then higher-level predictors and cross-level moderation, then random-effect variances (no Wald tests
 — compare models instead), then measurement parameters. Download the parameters (CSV), the reproducible OpenMx script and the full result (JSON).

@@ -4,7 +4,7 @@
 `MCPServer`) over stdio. MCP only transports context and authorised calls; it is not a statistical estimator.
 
 ## Setup
-1. In the studio: Results & export → **Project JSON** → save it into a folder, e.g. `mcp_results/` (file name = project id, e.g. `sahya.json`).
+1. In the studio: Results & export → **Project JSON** → save it into a folder, e.g. `mcp_results/` (file name = project id, e.g. `konkan.json`).
 2. Configure and start:
 ```bash
 export IIMK_MCP_RESULTS_DIR=/path/to/mcp_results
