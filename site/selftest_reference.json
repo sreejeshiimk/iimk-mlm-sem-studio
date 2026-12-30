@@ -238,6 +238,7 @@
       "srmr_within": 0.00357631421685399,
       "srmr_between": 0.033928862586105
     },
+    "logl": -12076.5659804679,
     "params": [
       {
         "lhs": "fw",
@@ -579,6 +580,7 @@
       "srmr_within": 0.016101461370281,
       "srmr_between": 0.0997069031715018
     },
+    "logl": -20314.7475189713,
     "nobs": 1696,
     "admissible": true,
     "params": [
