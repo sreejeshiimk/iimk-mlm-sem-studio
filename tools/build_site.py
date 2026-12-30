@@ -17,7 +17,7 @@ if SITE.exists():
 shutil.copytree(ROOT / "web", SITE)
 (SITE / "data").mkdir(exist_ok=True)
 for f in sorted((ROOT / "sample_data").iterdir()):
-    if f.is_file():
+    if f.is_file() and not f.name.endswith("_truth.json"):   # generator truth files are for instructors, not the public site
         shutil.copy2(f, SITE / "data" / f.name)
 for f in ("cfa.R", "msem.R"):
     shutil.copy2(ROOT / "iimk_platform" / "r" / f, SITE / "r" / f)
