@@ -1,0 +1,8 @@
+.git
+__pycache__
+*.pyc
+tests/benchmarks/*_design.csv
+.streamlit/secrets.toml
+.env
+legacy_web/*.html
+site/
