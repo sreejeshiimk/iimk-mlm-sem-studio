@@ -247,6 +247,120 @@
   "WL_c": -769.159999999994,
   "SLxWL": -999.5129733333339
  },
+ "konkan_measurement_model": "level: 1\n    SCw =~ SC1 + L1_1*SC2 + L1_2*SC3 + L1_3*SC4\n    PSw =~ PS1 + L2_1*PS2 + L2_2*PS3r + L2_3*PS4\n    COBw =~ COB1 + L3_1*COB2 + L3_2*COB3 + L3_3*COB4\n    SCw ~~ PSw\n    SCw ~~ COBw\n    PSw ~~ COBw\nlevel: 2\n    SCb =~ SC1 + L1_1*SC2 + L1_2*SC3 + L1_3*SC4\n    PSb =~ PS1 + L2_1*PS2 + L2_2*PS3r + L2_3*PS4\n    COBb =~ COB1 + L3_1*COB2 + L3_2*COB3 + L3_3*COB4\n    SCb ~~ PSb\n    SCb ~~ COBb\n    PSb ~~ COBb\n    SC1 ~~ 0*SC1\n    SC2 ~~ 0*SC2\n    SC3 ~~ 0*SC3\n    SC4 ~~ 0*SC4\n    PS1 ~~ 0*PS1\n    PS2 ~~ 0*PS2\n    PS3r ~~ 0*PS3r\n    PS4 ~~ 0*PS4\n    COB1 ~~ 0*COB1\n    COB2 ~~ 0*COB2\n    COB3 ~~ 0*COB3\n    COB4 ~~ 0*COB4",
+ "konkan_screen": {
+  "scales": {
+   "SC": [
+    "SC1",
+    "SC2",
+    "SC3",
+    "SC4"
+   ],
+   "PS": [
+    "PS1",
+    "PS2",
+    "PS3r",
+    "PS4"
+   ],
+   "COB": [
+    "COB1",
+    "COB2",
+    "COB3",
+    "COB4"
+   ]
+  },
+  "level2": [
+   "SL_c",
+   "WL_c",
+   "SLxWL"
+  ]
+ },
+ "konkan_checks": [
+  {
+   "check": "Data structure",
+   "result": "2,870 individuals in 150 clusters; cluster size 9\u201334 (median 18); 0 clusters with fewer than 5 members",
+   "criterion": "At least 50 clusters is a common recommendation for two-level SEM",
+   "status": "ok"
+  },
+  {
+   "check": "Missing data",
+   "result": "2,735 of 2,870 complete cases (95.3%); at most .7% missing on any variable",
+   "criterion": "Under 5% per variable: listwise deletion and FIML give similar results; otherwise prefer FIML",
+   "status": "ok"
+  },
+  {
+   "check": "Level-2 variables",
+   "result": "constant within every cluster",
+   "criterion": "A Level-2 variable must take one value per cluster",
+   "status": "ok"
+  },
+  {
+   "check": "Item distributions",
+   "result": "skewness \u2212.36 to \u2212.09; excess kurtosis \u2212.42 to \u2212.19",
+   "criterion": "|skewness| < 2 and |kurtosis| < 7 (Curran et al., 1996); MLR standard errors are robust to moderate non-normality",
+   "status": "ok"
+  },
+  {
+   "check": "Multivariate outliers",
+   "result": "0 of 2,735 cases beyond \u03c7\u00b2(12) at p < .001 (Mahalanobis distance)",
+   "criterion": "Flagged cases are inspected, never deleted automatically",
+   "status": "ok"
+  },
+  {
+   "check": "Between-cluster variance",
+   "result": "ICC(1) .09 to .16; design effects 2.7 to 4.0",
+   "criterion": "Design effect above 2: the nesting must be modelled (Muth\u00e9n & Satorra, 1995)",
+   "status": "ok"
+  },
+  {
+   "check": "Internal consistency",
+   "result": "SC \u03b1 = .87; PS \u03b1 = .88; COB \u03b1 = .89",
+   "criterion": "\u03b1 \u2265 .70",
+   "status": "ok"
+  },
+  {
+   "check": "Item\u2013total correlations",
+   "result": "all positive; lowest .69 (SC4)",
+   "criterion": "\u2265 .30; a negative value usually means a negatively worded item was not reverse-coded",
+   "status": "ok"
+  },
+  {
+   "check": "Level-2 predictors",
+   "result": "largest VIF 1.02; 2 cluster values with |z| > 3.29",
+   "criterion": "VIF < 5 (no harmful collinearity); outlying clusters are inspected, not removed",
+   "status": "ok"
+  },
+  {
+   "check": "Measurement model (step 1)",
+   "result": "converged, admissible; \u03c7\u00b2(123) = 183.44, p < .001; CFI = .997, TLI = .997, RMSEA = .012, SRMR within = .012, SRMR between = .026",
+   "criterion": "CFI and TLI \u2265 .95, RMSEA \u2264 .06, SRMR \u2264 .08 (Hu & Bentler, 1999)",
+   "status": "ok"
+  },
+  {
+   "check": "Convergent validity (within)",
+   "result": "SCw AVE = .58, CR = .85; PSw AVE = .61, CR = .86; COBw AVE = .62, CR = .87",
+   "criterion": "AVE \u2265 .50 and CR \u2265 .70 (Fornell & Larcker, 1981)",
+   "status": "ok"
+  },
+  {
+   "check": "Discriminant validity (within)",
+   "result": "\u221aAVE .76 to .79; largest within-level factor correlation .41",
+   "criterion": "\u221aAVE of each factor exceeds its correlations with the other factors (Fornell & Larcker, 1981)",
+   "status": "ok"
+  },
+  {
+   "check": "Between-level factor correlations",
+   "result": "largest .82 (SCb\u2013COBb)",
+   "criterion": "Below .85: the cluster-level constructs are empirically distinct (Kline, 2016)",
+   "status": "ok"
+  },
+  {
+   "check": "Structural model",
+   "result": "converged, admissible; \u03c7\u00b2(152) = 185.34, p = .034; CFI = .998, TLI = .998, RMSEA = .009, SRMR within = .012, SRMR between = .033",
+   "criterion": "Converged with an admissible solution; fit as for the measurement model",
+   "status": "ok"
+  }
+ ],
  "fmt_num": {
   "4.2713": "4.2713",
   "-4.2713": "-4.2713",

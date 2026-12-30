@@ -32,5 +32,8 @@ json.dump({"cases": {k: [m, o, t] for k, (m, o, t) in cases.items()}, "valid": v
            "konkan_model": L.build_msem(konkan_msem_spec(4.2713)), "konkan_desc": L.defined_descriptions(konkan_msem_spec(4.2713)),
            "konkan_wl_sd": float(konkan_raw()[1]["Workload_Pressure"].std()),
            "konkan_sum": {c: float(konkan_msem_data()[c].sum()) for c in ["PS3r", "SL_c", "WL_c", "SLxWL"]},
+           "konkan_measurement_model": L.build_msem(L.measurement_spec(konkan_msem_spec(4.2713))),
+           "konkan_screen": L.screen_spec(konkan_msem_spec(4.2713), list(konkan_msem_data().columns)),
+           "konkan_checks": __import__("iimk_platform.sem_text", fromlist=["x"]).screening_checks(json.load(open(pathlib.Path(__file__).parents[2] / "docs/benchmarks/konkan_reference_result.json"))),
            "fmt_num": {str(v): L.fmt_num(v) for v in [4.2713, -4.2713, 10.0, 0.5, -0.0, 1e-05, -4.27134, 123456.789]}}, OUT.open("w"), indent=1)
 print("written", OUT)

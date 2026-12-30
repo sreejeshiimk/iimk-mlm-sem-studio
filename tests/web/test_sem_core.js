@@ -18,7 +18,8 @@ for (const [k, [m, obs, two]] of Object.entries(E.cases)) {
   assert.deepStrictEqual(js, E.valid[k], "validator case " + k); ok();
 }
 // 3. data: parse CSVs, merge, derive Sahya variables; ICC(1) equals pandas
-const D = path.join(__dirname, "../../sample_data");
+const D = path.join(__dirname, "../../tests/fixtures/validation");   // validation data (Sahya)
+const DK = path.join(__dirname, "../../sample_data");                // the example case (Konkan Fresh)
 const p1 = C.parseDelimited(fs.readFileSync(path.join(D, "sahya_rm_survey.csv"), "utf8")); const t1 = C.tableFromRows(p1.header, p1.rows);
 const p2 = C.parseDelimited(fs.readFileSync(path.join(D, "sahya_branch_records.csv"), "utf8")); const t2 = C.tableFromRows(p2.header, p2.rows);
 const mg = C.mergeLevel2(t1, t2, "Branch_ID"); const t = mg.table;
@@ -51,7 +52,7 @@ const ks = {
 assert.strictEqual(C.buildMSEM(ks), E.konkan_model); ok();
 assert.deepStrictEqual(C.definedDescriptions(ks), E.konkan_desc); ok();
 for (const [k, v] of Object.entries(E.fmt_num)) { assert.strictEqual(C.fmtNum(Number(k)), v, "fmtNum " + k); ok(); }
-const k1 = C.parseDelimited(fs.readFileSync(path.join(D, "konkan_associates.csv"), "utf8")), k2 = C.parseDelimited(fs.readFileSync(path.join(D, "konkan_stores.csv"), "utf8"));
+const k1 = C.parseDelimited(fs.readFileSync(path.join(DK, "konkan_associates.csv"), "utf8")), k2 = C.parseDelimited(fs.readFileSync(path.join(DK, "konkan_stores.csv"), "utf8"));
 const km = C.mergeLevel2(C.tableFromRows(k1.header, k1.rows), C.tableFromRows(k2.header, k2.rows), "Store_ID"); assert.strictEqual(km.unmatched, 0); ok();
 const kt = km.table, g2 = kt.cols.Store_ID;
 const sdW = (() => { const v = C.clusterValues(kt.cols.Workload_Pressure, g2); const m = v.reduce((a, b) => a + b, 0) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1)); })();
@@ -61,4 +62,8 @@ const der = { PS3r: kt.cols.PS3.map(v => v === null ? null : 8 - v), SL_c: kt.co
 der.SLxWL = der.SL_c.map((v, i) => v * der.WL_c[i]);
 for (const [c, s] of Object.entries(E.konkan_sum)) { const js = der[c].reduce((a, b) => a + (b || 0), 0); assert(Math.abs(js - s) < 1e-6 * Math.max(1, Math.abs(s)), c + " " + js + " " + s); ok(); }
 assert.deepStrictEqual(C.validateSyntax(E.konkan_model, E.cases.konkan[1], true), []); ok();
+assert.strictEqual(C.buildMSEM(C.measurementSpec(ks)), E.konkan_measurement_model); ok();
+assert.deepStrictEqual(C.screenSpec(ks, E.cases.konkan[1]), E.konkan_screen); ok();
+const REFR = JSON.parse(fs.readFileSync(path.join(__dirname, "../../docs/benchmarks/konkan_reference_result.json"), "utf8"));
+assert.deepStrictEqual(C.screeningChecks(REFR), E.konkan_checks); ok();
 console.log(`sem_core: ${n} checks passed`);
