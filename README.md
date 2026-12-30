@@ -5,6 +5,8 @@ A teaching-friendly, research-grade platform for **hierarchical linear models (H
 **three-level models, random slopes inside SEMs and cross-level moderation** (OpenMx).
 Developed by Prof. Sreejesh S., IIM Kozhikode.
 
+**Live website:** https://iimk-mlm-sem-studio.pages.dev · example case: https://iimk-mlm-sem-studio.pages.dev/case-konkan.html
+
 Every coefficient, standard error, fit index and variance component comes from an established statistical engine:
 the IIMK MLM engine (statsmodels, benchmarked against lme4), **lme4 / lmerTest**, **lavaan / semTools** and **OpenMx**. Optional AI
 explanations can only describe those verified numbers, and are checked against them.
