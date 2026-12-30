@@ -37,63 +37,11 @@ h1{margin:.2rem 0 .3rem;font-size:1.9rem}
 </header>
 <main>
 <div class="tag">Practice material</div>
-<h1>Case exercises</h1>
-<p class="lead">Two nested datasets for practising the full model-building sequence in the engine: null model, Level-1 and Level-2 predictors, random slopes and cross-level interactions. Download the data, open the engine and follow the case. All computation runs in your browser.</p>
+<h1>Example case</h1>
+<p class="lead">The software's example case is <b>Konkan Fresh</b>, a research case on moderated multilevel mediation. Read the case, download the data, and run the whole analysis on the Multilevel SEM page: data screening and assumption checks, the measurement model, the structural model with indirect and conditional effects, hypothesis tests and a publication-ready report. All computation runs in your browser.</p>
 <div class="grid">
   <div class="card">
-    <div class="tag">Case 1 · Worked example</div>
-    <h2>Teaching style and student performance</h2>
-    <div class="meta">2,444 students in 100 classrooms · single file</div>
-    <ul>
-      <li>Outcome: <b>Performance</b> (exam score)</li>
-      <li>Level 1: <b>Motivation</b></li>
-      <li>Level 2: <b>Teaching_Style</b> (Discussion / Lecture), also as a 0/1 code</li>
-      <li>Question: does teaching style change how much motivation pays off?</li>
-    </ul>
-    <div class="links">
-      <a href="data/classroom_teaching_style.xlsx" download>⬇ Excel</a>
-      <a href="data/classroom_teaching_style.csv" download>⬇ CSV</a>
-    </div>
-  </div>
-  <div class="card">
-    <div class="tag">Case 2 · Student exercise</div>
-    <h2>Confidence, Coaching and the Branch</h2>
-    <div class="meta">1,878 relationship managers in 120 branches of a fictional Kerala NBFC · two files</div>
-    <ul>
-      <li>Outcome: <b>Target_Achievement</b> (% of sales target)</li>
-      <li>Level 1: self-efficacy scale (4 items, one reversed), tenure, training hours, gender</li>
-      <li>Level 2: manager style, location, market potential, plus a coaching-climate scale to aggregate</li>
-      <li>Six stated hypotheses, a managerial decision and a memo</li>
-    </ul>
-    <div class="links">
-      <a class="primary" href="case-sahya.html">Read the case</a>
-      <a href="Sahya_FinServ_Case_Exercise.pdf" download>⬇ PDF (colour)</a>
-      <a href="Sahya_FinServ_Case_Exercise_BW.pdf" download>⬇ PDF (black and white)</a>
-      <a href="data/Sahya_FinServ_MLM_Data.xlsx" download>⬇ Excel</a>
-      <a href="data/sahya_rm_survey.csv" download>⬇ RM CSV</a>
-      <a href="data/sahya_branch_records.csv" download>⬇ Branch CSV</a>
-    </div>
-  </div>
-  <div class="card">
-    <div class="tag">Case 2, Part E · Multilevel SEM</div>
-    <h2>Coaching climate as a shared branch construct</h2>
-    <div class="meta">Same Sahya FinServ data · two-level SEM with latent factors at both levels</div>
-    <ul>
-      <li>Model self-efficacy (SE1–SE4r) and coaching climate (CC1–CC4) as factors <b>within</b> and <b>between</b> branches</li>
-      <li>Test cross-level invariance (equal loadings) and the contextual effect of branch-average confidence</li>
-      <li>Test 2-1-1 mediation: Coaching manager → branch coaching climate → target achievement</li>
-      <li>Compare with the HLM answers: what does the latent decomposition add?</li>
-    </ul>
-    <p style="font-size:.92rem;margin:.2rem 0 1rem"><b>Questions.</b> (1) How much of each item's variance lies between branches (ICC)? (2) Is the model admissible, and why are the between-level item residuals fixed at zero? (3) Is the within-branch effect of self-efficacy on target achievement different from the between-branch effect? (4) How large is the indirect effect of a coaching manager, and how does it compare with the HLM estimate of manager style? (5) Which conclusions would you report to the leadership team, and with what caveats about 120 branches?</p>
-    <div class="links">
-      <a class="primary" href="sem.html">Open Multilevel SEM</a>
-      <a href="data/sahya_rm_survey.csv" download>⬇ RM CSV</a>
-      <a href="data/sahya_branch_records.csv" download>⬇ Branch CSV</a>
-    </div>
-    <p class="meta" style="margin-top:.8rem">In the SEM page, “Sahya FinServ” loads both files and the teaching model in one click; build it yourself first from the Data page (reverse-code SE4 and CC3, create the Coaching indicator, rescale Target_Achievement ÷ 10).</p>
-  </div>
-  <div class="card">
-    <div class="tag">Case 3 · Research case · Moderated multilevel mediation</div>
+    <div class="tag">Example case · Research case · Moderated multilevel mediation</div>
     <h2>Service Under Pressure (Konkan Fresh)</h2>
     <div class="meta">2,870 store associates in 150 supermarkets of a fictional coastal chain · two-level SEM with two mediators and a store-level moderator</div>
     <ul>
@@ -109,8 +57,9 @@ h1{margin:.2rem 0 .3rem;font-size:1.9rem}
       <a href="data/Konkan_Fresh_MSEM_Data.xlsx" download>⬇ Excel</a>
       <a href="data/konkan_associates.csv" download>⬇ Associates CSV</a>
       <a href="data/konkan_stores.csv" download>⬇ Stores CSV</a>
+      <a href="data/konkan_hlm_spec.json" download>⬇ HLM specification (JSON)</a>
     </div>
-    <p class="meta" style="margin-top:.8rem">In the SEM page, “Konkan Fresh — raw” loads both files for you to prepare; “analysis-ready” also loads the prepared variables, the case model and the hypotheses (use it to check your work).</p>
+    <p class="meta" style="margin-top:.8rem">In the SEM page, “Konkan Fresh — raw” loads both files for you to prepare; “analysis-ready” also loads the prepared variables, the case model and the hypotheses (use it to check your work). On the Multilevel regression page, the HLM specification (after creating the composites Psych_Safety and Cust_Orientation) runs a random-slope extension.</p>
   </div>
 </div>
 <p class="foot">© 2026 IIM Kozhikode · IIM Kozhikode MLM &amp; SEM Studio, developed by Prof. Sreejesh S.</p>
