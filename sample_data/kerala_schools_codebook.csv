@@ -1,0 +1,19 @@
+Variable,Level,Description,Range
+Student_ID,Level 1,Student identifier,text
+Class_ID,Level 2 ID,Classroom identifier (nested in school),text
+School_ID,Level 3 ID,School identifier,text
+Gender,Level 1,Girl / Boy,category
+SES,Level 1,Family socio-economic status index (standardised),about −3 to 3
+Study_Hours,Level 1,Self-reported hours of study per week outside school,0.5–24
+ENG1,Level 1,I pay attention in class (engagement),1–7
+ENG2,Level 1,I take part in class discussions,1–7
+ENG3,Level 1,I keep trying when the work is difficult,1–7
+ENG4,Level 1,I look forward to this subject,1–7
+Achievement,Level 1,End-of-year mathematics score,0–100
+Grade,Level 2,Class grade,"8, 9, 10"
+Teacher_Support,Level 2,"Teacher support for learning, rated by the school's academic coordinator",1–7
+Teacher_Experience,Level 2,Teacher's years of experience,1–34
+District,Level 3,District (fictional assignment),text
+School_Type,Level 3,Government / Aided / Private,category
+Location,Level 3,Urban / Semi-urban / Rural,category
+School_Resources,Level 3,School resources index,1–10
