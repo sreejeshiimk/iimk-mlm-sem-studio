@@ -1,0 +1,29 @@
+Variable,File,Level,Description,Range
+Associate_ID,Associates,Level 1,Associate identifier,text
+Store_ID,Both,Level 2 key,Store identifier (links the two files),text
+Gender,Associates,Level 1,Female / Male,category
+Age,Associates,Level 1,Age in years,18–55
+Tenure_Months,Associates,Level 1,Months with Konkan Fresh,1–180
+Role,Associates,Level 1,Cashier / Floor associate / Fresh counter,category
+Shift,Associates,Level 1,Morning / Evening / Rotating,category
+SC1,Associates,Level 1,"Service climate: In my store, we are recognised for delivering superior service",1–7
+SC2,Associates,Level 1,Service climate: My store has the tools and support needed to serve customers well,1–7
+SC3,Associates,Level 1,Service climate: Service quality is discussed in every team briefing,1–7
+SC4,Associates,Level 1,Service climate: Customer complaints are resolved quickly in my store,1–7
+PS1,Associates,Level 1,Psychological safety: In my team it is safe to take a risk with a customer request,1–7
+PS2,Associates,Level 1,Psychological safety: Members of my team are able to bring up problems and tough issues,1–7
+PS3,Associates,Level 1,"Psychological safety (negatively worded): If you make a mistake in this team, it is often held against you",1–7 (reverse before use)
+PS4,Associates,Level 1,Psychological safety: It is easy to ask other members of this team for help,1–7
+COB1,Associates,Level 1,Customer-oriented behaviour (supervisor-rated): tries to find out what a customer needs,1–7
+COB2,Associates,Level 1,Customer-oriented behaviour (supervisor-rated): recommends products that match the customer's need,1–7
+COB3,Associates,Level 1,Customer-oriented behaviour (supervisor-rated): stays courteous with demanding customers,1–7
+COB4,Associates,Level 1,Customer-oriented behaviour (supervisor-rated): follows up so that the customer's problem is solved,1–7
+Region,Stores,Level 2,Konkan Coast / Goa / Coastal Karnataka / North Kerala,category
+Town,Stores,Level 2,Town,text
+Format,Stores,Level 2,Express / Super / Hyper,category
+Store_Age_Years,Stores,Level 2,Years since opening,1–24
+Sales_Area_sqft,Stores,Level 2,Sales area in square feet,number
+Manager_Tenure_Years,Stores,Level 2,Store manager's years in the role,0.3–18
+Service_Leadership,Stores,Level 2,"Store manager's service leadership, rated by the regional manager (mean of 6 items)",1–7
+Workload_Pressure,Stores,Level 2,"Customers served per staff hour, average of the quarter (POS and rota data)",7–34
+Mystery_Shopper_Score,Stores,Level 2,"Mystery-shopper service score, following quarter (for discussion)",0–100

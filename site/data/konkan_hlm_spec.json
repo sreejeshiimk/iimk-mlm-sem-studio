@@ -1,0 +1,27 @@
+{
+ "group": "Store_ID",
+ "outcome": "Cust_Orientation",
+ "outcome_label": "Customer-oriented behaviour (supervisor-rated, mean of COB1–COB4)",
+ "group_label": "Store",
+ "l1": [
+  {"name": "Psych_Safety", "kind": "continuous", "center": "cwc", "add_group_mean": true, "label": "Psychological safety"},
+  {"name": "Tenure_Months", "kind": "continuous", "center": "gmc", "label": "Tenure (months)"},
+  {"name": "Role", "kind": "categorical", "reference": "Cashier", "label": "Role"}
+ ],
+ "l2": [
+  {"name": "Service_Leadership", "source": "group", "column": "Service_Leadership", "kind": "continuous", "center": "gmc", "label": "Service leadership"},
+  {"name": "Workload_Pressure", "source": "group", "column": "Workload_Pressure", "kind": "continuous", "center": "gmc", "label": "Workload pressure"}
+ ],
+ "random_slopes": ["Psych_Safety"],
+ "cross_level": [["Psych_Safety", "Workload_Pressure"]],
+ "bootstrap": 500,
+ "influence": true,
+ "hypotheses": [
+  {"id": "H1", "type": "l1", "predictor": "Psych_Safety", "direction": "positive"},
+  {"id": "H2", "type": "l2", "predictor": "Service_Leadership", "direction": "positive"},
+  {"id": "H3", "type": "l2", "predictor": "Workload_Pressure", "direction": "negative"},
+  {"id": "H4", "type": "between", "predictor": "Psych_Safety", "direction": "positive"},
+  {"id": "H5", "type": "slope_var", "predictor": "Psych_Safety"},
+  {"id": "H6", "type": "cross", "predictor": "Psych_Safety", "moderator": "Workload_Pressure", "direction": "negative"}
+ ]
+}
