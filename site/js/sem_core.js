@@ -1,0 +1,277 @@
+/* IIMK MLM & SEM — browser core: data parsing, lavaan syntax builder and validator, descriptive tools.
+   Pure functions (no DOM), shared by sem.html and the Node tests (tests/web/test_sem_core.js).
+   The syntax builder mirrors iimk_platform/lavaan_syntax.py exactly (tested for identical output). */
+(function (root) {
+  "use strict";
+  const IDENT = "[A-Za-z][A-Za-z0-9_.]*";
+  const identRe = new RegExp("^" + IDENT + "$");
+  const isName = (s) => identRe.test(s || "");
+  const OPS = ["=~", "~~", ":=", "==", "~", "<", ">"];
+  const FORBIDDEN = /["'`$@;{}\[\]\\!&|?]|<-|->|\b(?:system|eval|parse|library|require|source|file|Sys\.|shell|quit|q)\s*\(/;
+  const FUNC_CALL = new RegExp(IDENT + "\\s*\\(");
+  const MODIFIER = new RegExp("^(?:(?:-?\\d+(?:\\.\\d+)?|NA|" + IDENT + ")\\s*\\*\\s*)?" + IDENT + "$");
+
+  /* ------------------------------------------------------------------ validator (port of validate_syntax) */
+  function validateSyntax(model, observed, twoLevel) {
+    const probs = [];
+    if (!model || !model.trim()) return ["The model is empty."];
+    if (model.length > 20000) return ["The model syntax is too long."];
+    const obs = new Set(observed);
+    const latent = new Set(), labels = new Set();
+    const lines = model.split(/\r?\n/).map(l => l.split("#")[0].trim()).filter(Boolean);
+    const levelsSeen = [];
+    for (const ln of lines) {
+      if (ln.toLowerCase().startsWith("level:")) continue;
+      if (ln.includes("=~")) { const lhs = ln.split("=~")[0].trim(); if (isName(lhs)) latent.add(lhs); }
+      const rhs = ln.includes("~") ? ln.slice(ln.indexOf("~") + 1) : "";
+      for (const term of rhs.split("+")) {
+        const m = term.match(new RegExp("^\\s*(" + IDENT + ")\\s*\\*\\s*" + IDENT + "\\s*$"));
+        if (m && m[1] !== "NA") labels.add(m[1]);
+      }
+    }
+    lines.forEach((ln, k) => {
+      const i = k + 1;
+      if (FORBIDDEN.test(ln)) { probs.push(`Line ${i}: characters or calls that are not lavaan model syntax are not allowed: '${ln}'.`); return; }
+      if (ln.toLowerCase().startsWith("level:")) {
+        const lv = ln.split(":")[1].trim();
+        if (!["1", "2", "within", "between"].includes(lv)) probs.push(`Line ${i}: use 'level: 1' and 'level: 2'.`);
+        levelsSeen.push(lv); return;
+      }
+      const op = OPS.find(o => ln.includes(o));
+      if (!op) { probs.push(`Line ${i}: no lavaan operator (=~, ~, ~~, :=, ==, <, >) found: '${ln}'.`); return; }
+      const at = ln.indexOf(op);
+      const lhs = ln.slice(0, at).trim(), rhs = ln.slice(at + op.length).trim();
+      if ([":=", "==", "<", ">"].includes(op)) {
+        if (op === ":=" && !isName(lhs)) probs.push(`Line ${i}: the name before ':=' must be a simple name.`);
+        const expr = op === ":=" ? rhs : lhs + " " + rhs;
+        if (FUNC_CALL.test(expr)) probs.push(`Line ${i}: functions are not allowed in defined parameters or constraints; use + - * / ^ and parameter labels only.`);
+        for (const tok of expr.match(new RegExp(IDENT, "g")) || []) if (!labels.has(tok) && tok !== lhs) probs.push(`Line ${i}: '${tok}' is not a parameter label defined in the model.`);
+        if (/[^A-Za-z0-9_.\s+\-*/^()]/.test(expr)) probs.push(`Line ${i}: only arithmetic (+ - * / ^ and brackets) is allowed in '${ln}'.`);
+        return;
+      }
+      if (!isName(lhs)) probs.push(`Line ${i}: '${lhs}' is not a valid variable or factor name.`);
+      for (const t0 of rhs.split("+")) {
+        const term = t0.trim();
+        if (!term) { probs.push(`Line ${i}: empty term.`); continue; }
+        if (term === "1" && op === "~") continue;
+        if (!MODIFIER.test(term)) { probs.push(`Line ${i}: '${term}' is not supported (use name, label*name, number*name or NA*name).`); continue; }
+        const v = term.split("*").pop().trim();
+        if (!obs.has(v) && !latent.has(v)) probs.push(`Line ${i}: '${v}' is neither a column of the data nor a factor defined with =~.`);
+      }
+      if (!obs.has(lhs) && !latent.has(lhs)) probs.push(`Line ${i}: '${lhs}' is neither a column of the data nor a factor defined with =~.`);
+    });
+    if (twoLevel) {
+      const s = [...new Set(levelsSeen)].sort().join(",");
+      if (s !== "1,2" && s !== "between,within") probs.push("A two-level model needs both a 'level: 1' (within) and a 'level: 2' (between) block.");
+    } else if (levelsSeen.length) probs.push("'level:' blocks are only allowed in the multilevel SEM module.");
+    return probs;
+  }
+
+  /* ------------------------------------------------------------------ builders (port of build_cfa / build_msem) */
+  function buildCFA(spec) {
+    const lines = [];
+    for (const f of spec.factors) lines.push(`${f.name} =~ ` + f.items.join(" + "));
+    for (const [a, b] of spec.residual_covs || []) lines.push(`${a} ~~ ${b}`);
+    return lines.join("\n");
+  }
+  function levelLines(L, suffix, labels, loadLabels) {
+    const out = [];
+    for (const f of L.factors || []) {
+      const ll = loadLabels[f.name];
+      if (ll) out.push(`${f.name} =~ ` + [f.items[0]].concat(f.items.slice(1).map((it, j) => `${ll[j + 1]}*${it}`)).join(" + "));
+      else out.push(`${f.name} =~ ` + f.items.join(" + "));
+    }
+    for (const [y, xs] of L.regressions || []) {
+      out.push(`${y} ~ ` + xs.map(x => { const lab = labels.get(`${suffix}|${y}|${x}`); return lab ? `${lab}*${x}` : x; }).join(" + "));
+    }
+    for (const [a, b] of L.covariances || []) out.push(`${a} ~~ ${b}`);
+    const used = new Set();
+    for (const f of L.factors || []) f.items.forEach(x => used.add(x));
+    for (const [y, xs] of L.regressions || []) { used.add(y); xs.forEach(x => used.add(x)); }
+    for (const v of L.observed || []) if (!used.has(v)) out.push(`${v} ~~ ${v}`);
+    for (const v of L.zero_residuals || []) out.push(`${v} ~~ 0*${v}`);
+    return out;
+  }
+  function buildMSEM(spec) {
+    const labels = new Map(), defined = [], loadLabels = {};
+    const fw = Object.fromEntries((spec.within.factors || []).map(f => [f.name, f]));
+    const fb = Object.fromEntries((spec.between.factors || []).map(f => [f.name, f]));
+    (spec.equal_loadings || []).forEach(([a, b], k) => {
+      const n = k + 1;
+      if (!fw[a] || !fb[b] || fw[a].items.join("\u0001") !== fb[b].items.join("\u0001"))
+        throw new Error(`Equal loadings need the same indicators, in the same order, for '${a}' (within) and '${b}' (between).`);
+      const lab = fw[a].items.map((_, i) => `L${n}_${i}`);
+      loadLabels[a] = lab; loadLabels[b] = lab;
+    });
+    let k = 0;
+    for (const [yw, xw, yb, xb] of spec.contextual || []) {
+      k += 1;
+      labels.set(`w|${yw}|${xw}`, `bw${k}`);
+      labels.set(`b|${yb}|${xb}`, `bb${k}`);
+      defined.push(`contextual_${k} := bb${k} - bw${k}`);
+    }
+    (spec.indirect || []).forEach(([lvl, x, m, y], j0) => {
+      const j = j0 + 1, s = lvl === "1" ? "w" : "b";
+      if (!labels.has(`${s}|${m}|${x}`)) labels.set(`${s}|${m}|${x}`, `a${j}${s}`);
+      if (!labels.has(`${s}|${y}|${m}`)) labels.set(`${s}|${y}|${m}`, `b${j}${s}`);
+      defined.push(`indirect_${s}${j} := ${labels.get(`${s}|${m}|${x}`)}*${labels.get(`${s}|${y}|${m}`)}`);
+    });
+    let lines = ["level: 1"].concat(levelLines(spec.within, "w", labels, loadLabels).map(l => "    " + l));
+    lines = lines.concat(["level: 2"], levelLines(spec.between, "b", labels, loadLabels).map(l => "    " + l));
+    return lines.concat(defined).join("\n");
+  }
+  /* identification checks shown before running (counts only; lavaan does the formal check) */
+  function checkSpec(spec, twoLevel) {
+    const msgs = [];
+    const levels = twoLevel ? [["Within", spec.within], ["Between", spec.between]] : [["", spec]];
+    for (const [nm, L] of levels) {
+      for (const f of (L.factors || [])) {
+        if (!isName(f.name)) msgs.push(`${nm} factor name '${f.name}' must start with a letter and contain only letters, digits, _ or .`);
+        if (f.items.length < 2) msgs.push(`${nm} factor ${f.name} needs at least two indicators (three or more recommended).`);
+        else if (f.items.length === 2 && (L.factors || []).length === 1) msgs.push(`${nm} factor ${f.name} has two indicators and no other factor: it is not identified.`);
+      }
+    }
+    return msgs;
+  }
+
+  /* ------------------------------------------------------------------ data */
+  function detectDelimiter(text) {
+    const first = text.split(/\r?\n/).find(l => l.trim()) || "";
+    const counts = { ",": 0, ";": 0, "\t": 0 };
+    let q = false;
+    for (const ch of first) { if (ch === '"') q = !q; else if (!q && ch in counts) counts[ch]++; }
+    return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][1] > 0 ? Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0] : ",";
+  }
+  function parseDelimited(text, delim) {
+    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+    delim = delim || detectDelimiter(text);
+    const rows = []; let row = [], cell = "", q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) {
+        if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+        else cell += ch;
+      } else if (ch === '"') q = true;
+      else if (ch === delim) { row.push(cell); cell = ""; }
+      else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        row.push(cell); cell = ""; if (row.some(c => c !== "")) rows.push(row); row = [];
+      } else cell += ch;
+    }
+    row.push(cell); if (row.some(c => c !== "")) rows.push(row);
+    if (!rows.length) throw new Error("The file is empty.");
+    const header = rows[0].map(s => s.trim());
+    return { header, rows: rows.slice(1), delim };
+  }
+  const MISSING = new Set(["", "NA", "N/A", "na", "n/a", ".", "NaN", "nan", "NULL", "null", "-999"]);
+  /* Build a column table {names, cols:{name: values[]}, types:{name:'num'|'text'}} from string rows. */
+  function tableFromRows(header, rows, decimalComma) {
+    const seen = new Set(), names = [];
+    header.forEach((h, j) => {
+      let n = (h || `V${j + 1}`).trim() || `V${j + 1}`;
+      while (seen.has(n)) n = n + "_" + (j + 1);
+      seen.add(n); names.push(n);
+    });
+    const cols = {}, types = {};
+    names.forEach((n, j) => {
+      const raw = rows.map(r => (r[j] === undefined ? "" : String(r[j]).trim()));
+      let num = true; const vals = [];
+      for (const s of raw) {
+        if (MISSING.has(s)) { vals.push(null); continue; }
+        const t = decimalComma ? s.replace(/\./g, "").replace(",", ".") : s;
+        const v = Number(t);
+        if (t === "" || !isFinite(v)) { num = false; break; }
+        vals.push(v);
+      }
+      if (num && vals.some(v => v !== null)) { cols[n] = vals; types[n] = "num"; }
+      else { cols[n] = raw.map(s => (MISSING.has(s) ? null : s)); types[n] = "text"; }
+    });
+    return { names, cols, types, n: rows.length };
+  }
+  function tableFromObjects(objs) {
+    const names = Object.keys(objs[0] || {});
+    return tableFromRows(names, objs.map(o => names.map(k => (o[k] === null || o[k] === undefined ? "" : String(o[k])))));
+  }
+  function toCSV(tab, names) {
+    names = names || tab.names;
+    const esc = (v) => {
+      if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "NA";
+      const s = String(v);
+      return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const out = [names.map(esc).join(",")];
+    for (let i = 0; i < tab.n; i++) out.push(names.map(nm => esc(tab.cols[nm][i])).join(","));
+    return out.join("\n") + "\n";
+  }
+  /* many-to-one merge of a level-2 table into the level-1 table */
+  function mergeLevel2(t1, t2, key) {
+    if (!(key in t1.cols) || !(key in t2.cols)) throw new Error(`The key '${key}' must be a column of both files.`);
+    const idx = new Map(), dup = new Set();
+    t2.cols[key].forEach((k, i) => { const s = k === null ? null : String(k); if (s === null) return; if (idx.has(s)) dup.add(s); idx.set(s, i); });
+    if (dup.size) throw new Error(`The key '${key}' is not unique in the Level-2 file (${[...dup].slice(0, 5).join(", ")}${dup.size > 5 ? ", …" : ""}).`);
+    const add = t2.names.filter(n => n !== key && !(n in t1.cols));
+    const clash = t2.names.filter(n => n !== key && (n in t1.cols));
+    const out = { names: t1.names.concat(add), cols: Object.assign({}, t1.cols), types: Object.assign({}, t1.types), n: t1.n };
+    let unmatched = 0; const miss = new Set();
+    const pos = t1.cols[key].map(k => { const i = k === null ? undefined : idx.get(String(k)); if (i === undefined) { unmatched++; miss.add(String(k)); } return i; });
+    for (const n of add) { out.cols[n] = pos.map(i => (i === undefined ? null : t2.cols[n][i])); out.types[n] = t2.types[n]; }
+    return { table: out, added: add, clashes: clash, unmatched, unmatchedKeys: [...miss].slice(0, 5) };
+  }
+  function describe(vals) {
+    const v = vals.filter(x => x !== null && typeof x === "number");
+    const n = v.length;
+    if (!n) return { n: 0, missing: vals.length };
+    const mean = v.reduce((a, b) => a + b, 0) / n;
+    const sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : NaN;
+    let mn = Infinity, mx = -Infinity; for (const x of v) { if (x < mn) mn = x; if (x > mx) mx = x; }
+    return { n, missing: vals.length - n, mean, sd, min: mn, max: mx, distinct: new Set(v).size };
+  }
+  /* ICC(1) from one-way ANOVA (unbalanced n0 correction) */
+  function icc1(y, g) {
+    const groups = new Map();
+    y.forEach((v, i) => { if (v === null || g[i] === null) return; const k = String(g[i]); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v); });
+    const J = groups.size; let N = 0, sum = 0, sumsq = 0;
+    for (const a of groups.values()) { N += a.length; for (const v of a) sum += v; sumsq += a.length ** 2; }
+    if (J < 2 || N <= J) return null;
+    const gm = sum / N; let ssb = 0, ssw = 0;
+    for (const a of groups.values()) { const m = a.reduce((s, v) => s + v, 0) / a.length; ssb += a.length * (m - gm) ** 2; for (const v of a) ssw += (v - m) ** 2; }
+    const msb = ssb / (J - 1), msw = ssw / (N - J), n0 = (N - sumsq / N) / (J - 1);
+    const den = msb + (n0 - 1) * msw;
+    return den > 0 ? (msb - msw) / den : null;
+  }
+  function clusterSummary(g) {
+    const c = new Map(); let miss = 0;
+    g.forEach(v => { if (v === null) { miss++; return; } const k = String(v); c.set(k, (c.get(k) || 0) + 1); });
+    const s = [...c.values()];
+    return { J: c.size, min: Math.min(...s), max: Math.max(...s), mean: s.reduce((a, b) => a + b, 0) / (s.length || 1), singletons: s.filter(x => x === 1).length, missing: miss };
+  }
+  /* does a variable vary within clusters? (false = Level-2 variable) */
+  function variesWithin(y, g) {
+    const first = new Map();
+    for (let i = 0; i < y.length; i++) {
+      if (y[i] === null || g[i] === null) continue;
+      const k = String(g[i]);
+      if (!first.has(k)) first.set(k, y[i]); else if (first.get(k) !== y[i]) return true;
+    }
+    return false;
+  }
+
+  /* ------------------------------------------------------------------ formatting and fit judgements */
+  function fmt(x, d = 3) { if (x === null || x === undefined || Number.isNaN(x)) return "—"; if (!isFinite(x)) return String(x); return (Math.abs(x) < 0.5 * 10 ** -d && x !== 0 ? (0).toFixed(d) : x.toFixed(d)).replace(/^-0\.0+$/, (0).toFixed(d)); }
+  function fmtP(p) { if (p === null || p === undefined || Number.isNaN(p)) return "—"; if (p < 0.001) return "< .001"; return p.toFixed(3).replace(/^0/, ""); }
+  function fmtR(x, d = 3) { if (x === null || x === undefined || Number.isNaN(x)) return "—"; return fmt(x, d).replace(/^(-?)0\./, "$1."); }
+  function stars(p) { return p === null || p === undefined ? "" : p < 0.001 ? "***" : p < 0.01 ? "**" : p < 0.05 ? "*" : ""; }
+  /* Conventional cut-offs (Hu & Bentler, 1999). They are guides, not tests. */
+  function judge(index, v) {
+    if (v === null || v === undefined || Number.isNaN(v)) return null;
+    if (/^(cfi|tli)/.test(index)) return v >= 0.95 ? "good" : v >= 0.90 ? "acceptable" : "poor";
+    if (/^rmsea/.test(index) && !/ci|pvalue/.test(index)) return v <= 0.06 ? "good" : v <= 0.08 ? "acceptable" : "poor";
+    if (/^srmr/.test(index)) return v <= 0.08 ? "good" : v <= 0.10 ? "acceptable" : "poor";
+    return null;
+  }
+
+  const api = { IDENT, isName, validateSyntax, buildCFA, buildMSEM, checkSpec, detectDelimiter, parseDelimited, tableFromRows, tableFromObjects,
+    toCSV, mergeLevel2, describe, icc1, clusterSummary, variesWithin, fmt, fmtP, fmtR, stars, judge };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  root.SEMCORE = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
