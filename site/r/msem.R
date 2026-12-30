@@ -32,6 +32,18 @@ main(function() {
               nclusters = nclus, cluster_size = if (!is.null(csize)) list(min = min(csize), mean = mean(csize), max = max(csize)) else NULL,
               estimator = INPUT$estimator, missing = missing, fit = fit_list, params = df_rows(pe),
               icc = if (!is.null(icc)) as.list(icc) else NULL, r2 = r2l, lavaan_version = as.character(packageVersion("lavaan")))
+  # Monte Carlo confidence intervals for defined (:=) effects (indirect, conditional indirect, index of moderated mediation)
+  nrep <- if (is.null(INPUT$mc_reps)) 20000 else as.integer(INPUT$mc_reps)
+  if (any(pe$op == ":=") && nrep > 0) {
+    mc <- tryCatch({
+      suppressPackageStartupMessages(library(semTools))
+      set.seed(if (is.null(INPUT$mc_seed)) 20261230 else as.integer(INPUT$mc_seed))
+      m <- collect(semTools::monteCarloCI(fit, nRep = nrep, level = 0.95))
+      data.frame(name = rownames(m), est = m[, 1], ci.lower = m[, "ci.lower"], ci.upper = m[, "ci.upper"])
+    }, error = function(e) { WARN <<- c(WARN, paste("Monte Carlo confidence intervals could not be computed:", conditionMessage(e))); NULL })
+    if (!is.null(mc)) out$mc_ci <- list(reps = nrep, seed = if (is.null(INPUT$mc_seed)) 20261230 else as.integer(INPUT$mc_seed),
+                                       rows = df_rows(mc), semtools_version = as.character(packageVersion("semTools")))
+  }
   if (!is.na(nclus) && nclus < 50) WARN <<- c(WARN, sprintf("Only %d clusters: between-level estimates and fit (SRMR between) can be unstable; many methodologists recommend 50 or more clusters for two-level SEM.", nclus))
   write_out(out)
 })
