@@ -118,7 +118,7 @@ details.more summary{cursor:pointer;font-weight:700;color:var(--navy)}
 .seg button.on{background:var(--navy);color:#fff}
 .diagram{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;overflow-x:auto}
 .diagram svg{display:block;max-width:100%;height:auto}
-.drop{border:2px dashed #b9c6d6;border-radius:10px;padding:22px;text-align:center;background:#fafcfe;cursor:pointer;color:var(--ink-2)}
+.drop{display:block;border:2px dashed #b9c6d6;border-radius:10px;padding:22px;text-align:center;background:#fafcfe;cursor:pointer;color:var(--ink-2)}
 .drop.over{background:var(--info-soft);border-color:var(--info)}
 .drop input{display:none}
 .spin{width:16px;height:16px;border:2.5px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp 1s linear infinite;display:inline-block}
