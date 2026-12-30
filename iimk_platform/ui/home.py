@@ -7,6 +7,25 @@ from iimk_platform.ui.common import project, r_caps, teach, versions
 import pandas as pd
 
 
+def _konkan(ready: bool):
+    """Load the Konkan Fresh case; with ready=True, apply the case's preparation steps as separate logged dataset versions."""
+    from iimk_platform.examples import konkan_raw
+    a, st_ = konkan_raw()
+    p = project(); p.set_original(a, "Example: konkan_associates.csv"); p.source_names = ["konkan_associates.csv", "konkan_stores.csv"]
+    d = a.merge(st_, on="Store_ID", how="left", validate="many_to_one")
+    p.derive(d, "merge", "Level-2 file konkan_stores.csv merged on Store_ID (many-to-one); 0 unmatched rows")
+    p.cluster = "Store_ID"
+    if not ready:
+        return
+    d = d.copy(); d["PS3r"] = 8 - d["PS3"]
+    p.derive(d, "reverse code", "PS3r", "PS3r = 8 − PS3")
+    for v, nm in (("Service_Leadership", "SL_c"), ("Workload_Pressure", "WL_c")):
+        cm = st_[v].mean(); d = d.copy(); d[nm] = d[v] - cm
+        p.derive(d, "centre", nm, f"{nm} = {v} − {cm:.4g} (mean over {len(st_)} stores)")
+    d = d.copy(); d["SLxWL"] = d["SL_c"] * d["WL_c"]
+    p.derive(d, "product term", "SLxWL", "SLxWL = SL_c × WL_c")
+
+
 def page():
     st.title("IIM Kozhikode MLM & SEM Studio")
     st.caption(f"Version {APP_VERSION} · Hierarchical linear models, CFA, SEM and multilevel SEM · Developed by Prof. Sreejesh S.")
@@ -39,6 +58,13 @@ def page():
                      "SE4r = 8 - SE4; CC3r = 6 - CC3; Coaching = [Manager_Style == 'Coaching']; Target = Target_Achievement/10")
             p.cluster = "Branch_ID"
             st.success("MSEM-ready Sahya data loaded. Go to Multilevel SEM and press 'Load the Sahya teaching model'.")
+        k1, k2 = st.columns(2)
+        if k1.button("Konkan Fresh (raw, merged)", help="2,870 associates in 150 stores; associate survey + supervisor ratings merged with store records. Prepare it yourself (case tasks)."):
+            _konkan(ready=False)
+            st.success("Konkan Fresh loaded (associates + store records). Follow the case tasks on the Data page.")
+        if k2.button("Konkan Fresh (analysis-ready)", help="Same data with PS3 reverse-coded, leadership and workload centred over stores, and their product term — each step logged"):
+            _konkan(ready=True)
+            st.success("Analysis-ready Konkan Fresh data loaded. Go to Multilevel SEM and press 'Load the Konkan Fresh case model'.")
     with c2:
         st.subheader("System status")
         caps = r_caps()

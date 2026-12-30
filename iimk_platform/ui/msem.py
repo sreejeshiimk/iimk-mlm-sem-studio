@@ -4,9 +4,10 @@ import pandas as pd
 import streamlit as st
 
 from iimk_platform import sem_text
-from iimk_platform.examples import sahya_msem_spec
+from iimk_platform import msem_report
+from iimk_platform.examples import KONKAN_HYPOTHESES, KONKAN_ITEMS, konkan_msem_spec, sahya_msem_spec
 from iimk_platform.lavaan_syntax import (IDENT, Factor, LevelSpec, MSEMSpec, SyntaxProblem, build_msem, check_identification,
-                                         is_name, validate_syntax)
+                                         defined_descriptions, fmt_num, is_name, validate_syntax)
 from iimk_platform.rrunner import RJobError, run_r
 from iimk_platform.ui import ai_panel
 from iimk_platform.ui.common import fmt, need_data, need_r, numeric_cols, params_df, project, show_r_error, teach, teaching
@@ -18,7 +19,8 @@ def _empty_level():
 
 def _state():
     ss = st.session_state
-    ss.setdefault("msem", {"within": _empty_level(), "between": _empty_level(), "equal": [], "ctx": [], "ind": []})
+    ss.setdefault("msem", {"within": _empty_level(), "between": _empty_level(), "equal": [], "ctx": [], "ind": [], "mod": []})
+    ss.msem.setdefault("mod", [])
     return ss.msem
 
 
@@ -26,7 +28,8 @@ def _from_spec(spec: MSEMSpec) -> dict:
     lv = lambda L: {"factors": [{"name": f.name, "items": list(f.items)} for f in L.factors], "regs": [{"y": y, "xs": list(xs)} for y, xs in L.regressions],
                     "covs": [list(c) for c in L.covariances], "zero": list(L.zero_residuals)}
     return {"within": lv(spec.within), "between": lv(spec.between), "equal": [list(x) for x in spec.equal_loadings],
-            "ctx": [list(x) for x in spec.contextual], "ind": [list(x) for x in spec.indirect]}
+            "ctx": [list(x) for x in spec.contextual], "ind": [list(x) for x in spec.indirect],
+            "mod": [[a, x, xw, mm, y, list(v), []] for a, x, xw, mm, y, v in spec.moderated]}
 
 
 def _to_spec(m: dict) -> MSEMSpec:
@@ -34,7 +37,12 @@ def _to_spec(m: dict) -> MSEMSpec:
                              regressions=[(r["y"], r["xs"]) for r in L["regs"] if r["y"] and r["xs"]],
                              covariances=[tuple(c) for c in L["covs"] if c[0] != c[1]], zero_residuals=list(L["zero"]))
     return MSEMSpec(within=lv(m["within"]), between=lv(m["between"]), contextual=[tuple(x) for x in m["ctx"]],
-                    indirect=[tuple(x) for x in m["ind"]], equal_loadings=[tuple(x) for x in m["equal"]])
+                    indirect=[tuple(x) for x in m["ind"]], equal_loadings=[tuple(x) for x in m["equal"]],
+                   moderated=[(e[0], e[1], e[2], e[3], e[4], list(e[5])) for e in m.get("mod", [])])
+
+
+def _value_labels(m: dict) -> dict:
+    return {i: list(e[6]) for i, e in enumerate(m.get("mod", []), 1) if len(e) > 6 and len(e[6]) == len(e[5]) and all(e[6])}
 
 
 def _level_editor(L: dict, key: str, cols: list[str]):
@@ -85,7 +93,7 @@ def page():
     p = project()
     m = _state()
     cols = list(df.columns)
-    a, b, c, d = st.columns(4)
+    a, b, c, d, e5 = st.columns(5)
     cl = a.selectbox("Cluster identifier", cols, index=cols.index(p.cluster) if p.cluster in cols else 0)
     est = b.selectbox("Estimator", ["MLR", "ML"], help="lavaan supports ML and robust MLR for two-level models with continuous indicators.")
     miss = c.selectbox("Missing data", ["listwise", "fiml"])
@@ -95,6 +103,18 @@ def page():
         st.session_state.msem = _from_spec(sahya_msem_spec())
         st.session_state.msem_ver = st.session_state.get("msem_ver", 0) + 1   # fresh widgets that show the loaded model
         st.rerun()
+    kneed = set(sum(KONKAN_ITEMS.values(), [])) | {"SL_c", "WL_c", "SLxWL", "Workload_Pressure"}
+    if e5.button("Load the Konkan Fresh case model", disabled=not kneed <= set(cols),
+                 help="Moderated two-level mediation (two mediators, one Level-2 moderator). Needs the 'Konkan Fresh (MSEM-ready)' example data from Home."):
+        sd = float(df.groupby(cl)["Workload_Pressure"].first().std()) if cl in cols else None
+        st.session_state.msem = _from_spec(konkan_msem_spec(sd))
+        for e in st.session_state.msem["mod"]:
+            e[6] = ["low workload pressure (−1 SD)", "high workload pressure (+1 SD)"]
+        st.session_state.msem_hyp = [dict(h) for h in KONKAN_HYPOTHESES]
+        st.session_state.msem_ver = st.session_state.get("msem_ver", 0) + 1
+        st.rerun()
+    mc_reps = st.number_input("Monte Carlo draws for confidence intervals of indirect and conditional effects (0 = delta method only)",
+                              0, 100000, 20000, 5000, help="semTools::monteCarloCI with a fixed seed (20261230), so the intervals are reproducible.")
     nums = [x for x in numeric_cols(df) if x != cl]
     tw, tb, tx = st.tabs(["Level 1 · within clusters", "Level 2 · between clusters", "Cross-level: equal loadings, contextual and indirect effects"])
     ver = st.session_state.get("msem_ver", 0)
@@ -141,6 +161,33 @@ def page():
                 m["ind"].pop(i); st.rerun()
         if st.button("➕ Indirect effect"):
             m["ind"].append(["2", "", "", ""]); st.rerun()
+        st.caption("Two or more indirect effects with the same x and y at one level also get their total and pairwise contrasts.")
+        st.markdown("**Moderated mediation** (first stage: the moderator changes the x → m path; give the x × moderator product term "
+                    "as a predictor of m, then the moderator values at which to report conditional indirect effects)")
+        teach("The **index of moderated mediation** is (x × w → m) × (m → y): how much the indirect effect changes per unit of the moderator. "
+              "If its confidence interval excludes zero, the indirect effect depends on the moderator. Create the product term on the Data page "
+              "(centre x and w first; for a Level-2 moderator, centre over clusters).")
+        for i, me in enumerate(m["mod"]):
+            while len(me) < 7:
+                me.append([])
+            q = st.columns([1, 2, 2, 2, 2, 3, 3, 1])
+            me[0] = q[0].selectbox("Level", ["1", "2"], index=0 if me[0] == "1" else 1, key=f"mo0{ver}_{i}")
+            L = m["within"] if me[0] == "1" else m["between"]
+            nm = [f["name"] for f in L["factors"]] + nums
+            for k, lab in ((1, "x"), (2, "x × w"), (3, "m"), (4, "y")):
+                me[k] = q[k].selectbox(lab, nm, index=nm.index(me[k]) if me[k] in nm else 0, key=f"mo{k}{ver}_{i}")
+            txt = q[5].text_input("Moderator values (centred)", ", ".join(fmt_num(v) for v in me[5]), key=f"mo5{ver}_{i}",
+                                  help="Comma-separated, on the centred moderator's scale, e.g. −1 SD and +1 SD.")
+            try:
+                me[5] = [float(t) for t in txt.replace("−", "-").split(",") if t.strip()]
+            except ValueError:
+                st.error("Moderator values must be numbers separated by commas.")
+            lt = q[6].text_input("Value labels (optional)", ", ".join(me[6]), key=f"mo6{ver}_{i}", help="One label per value, comma-separated, e.g. low workload (−1 SD), high workload (+1 SD). Used in tables and the report.")
+            me[6] = [t.strip() for t in lt.split(",") if t.strip()]
+            if q[7].button("✕", key=f"mox{ver}_{i}"):
+                m["mod"].pop(i); st.rerun()
+        if st.button("➕ Moderated mediation"):
+            m["mod"].append(["2", "", "", "", "", [-1.0, 1.0], []]); st.rerun()
 
     spec = _to_spec(m)
     probs = []
@@ -158,6 +205,14 @@ def page():
         paths = {(y, x) for y, xs in L.regressions for x in xs}
         if (i[2], i[1]) not in paths or (i[3], i[2]) not in paths:
             probs.append(f"Indirect effect {i[1]} → {i[2]} → {i[3]} needs both paths ({i[2]} ← {i[1]} and {i[3]} ← {i[2]}) at level {i[0]}.")
+    for lvl, x, xw, mm, y, vals in spec.moderated:
+        L = spec.within if lvl == "1" else spec.between
+        paths = {(yy, xx) for yy, xs in L.regressions for xx in xs}
+        need = [(mm, x), (mm, xw), (y, mm)]
+        if not all(n in paths for n in need):
+            probs.append(f"Moderated mediation {x} → {mm} → {y} needs the paths {mm} ← {x}, {mm} ← {xw} and {y} ← {mm} at level {lvl}.")
+        if not vals:
+            probs.append(f"Give at least one moderator value for {x} → {mm} → {y}.")
     st.subheader("Model syntax")
     if not teaching():
         model = st.text_area("lavaan two-level syntax (editable in research mode; validated before it runs)", model, height=260)
@@ -171,11 +226,13 @@ def page():
         st.error(pr)
     if st.button("Run the two-level SEM", type="primary", disabled=bool(probs)):
         used = sorted({t for t in re.findall(IDENT, model) if t in df.columns} | {cl})
-        payload = dict(model=model, cluster=cl, estimator=est, missing=miss)
+        payload = dict(model=model, cluster=cl, estimator=est, missing=miss, mc_reps=int(mc_reps), mc_seed=20261230)
         try:
             with st.spinner("Estimating the two-level model with lavaan (this can take a minute)…"):
                 r = run_r("msem", payload, df[used])
-            rec = p.add_result("msem", "Two-level SEM", {**payload, "builder": m}, f"lavaan {r['lavaan_version']}", r, r.get("warnings"), df[used])
+            meta = {"defined_labels": defined_descriptions(spec, _value_labels(m)), "data_summary": msem_report.data_summary(df[used], cl, model)}
+            rec = p.add_result("msem", "Two-level SEM", {**payload, "builder": m, **meta}, f"lavaan {r['lavaan_version']}", r, r.get("warnings"), df[used])
+            rec.hypotheses = [dict(h) for h in st.session_state.get("msem_hyp", [])]
             st.session_state.last["msem"] = rec.id
         except RJobError as e:
             show_r_error(e)
@@ -188,7 +245,7 @@ def page():
         (st.success if r["admissible"] else st.error)("Admissible solution." if r["admissible"] else "Not admissible: a variance is negative or a correlation exceeds 1. Resolve before interpreting.")
         for w in r.get("warnings", []):
             st.warning(w)
-        for s in sem_text.msem_text(r):
+        for s in sem_text.msem_text(r, rec.spec.get("defined_labels")):
             st.markdown("• " + s)
         mm = st.columns(5)
         mm[0].metric("Individuals", r["nobs"]); mm[1].metric("Clusters", r["nclusters"])
@@ -202,14 +259,41 @@ def page():
             st.dataframe(params_df(r["params"], ("=~", "~"), lvl), hide_index=True, width="stretch")
             with st.expander(f"{lab}: variances, covariances and intercepts"):
                 st.dataframe(params_df(r["params"], ("~~", "~1"), lvl), hide_index=True, width="stretch")
-        dp = params_df(r["params"], (":=",))
-        if not dp.empty:
-            st.markdown("**Contextual and indirect effects** (defined parameters; delta-method standard errors)")
-            st.dataframe(dp, hide_index=True, width="stretch")
+        de = sem_text.defined_table(r, rec.spec.get("defined_labels"))
+        if de:
+            st.markdown("**Contextual, indirect, conditional indirect effects and index of moderated mediation**")
+            st.dataframe(pd.DataFrame(de)[[c for c in de[0] if not c.startswith("_")]], hide_index=True, width="stretch")
+            if r.get("mc_ci"):
+                st.caption(f"Monte Carlo 95% CIs: {r['mc_ci']['reps']:,} draws, seed {r['mc_ci']['seed']} (semTools {r['mc_ci']['semtools_version']}). "
+                           "Delta-method CIs are shown for comparison; prefer the Monte Carlo interval for products of coefficients.")
         if r.get("icc"):
             st.markdown("**Intraclass correlations of the observed variables**")
             st.dataframe(pd.DataFrame([{"Variable": k, "ICC": fmt(v)} for k, v in r["icc"].items()]), hide_index=True)
+        _hypotheses(rec)
+        st.download_button("Publication-ready report (Word, APA 7)", msem_report.build_docx(rec, p, {"lavaan": r.get("lavaan_version"), "R engine": rec.engine}),
+                           file_name=f"{rec.id}_report.docx", type="primary",
+                           help="Method, results write-up, hypothesis tests and APA tables (descriptives and ICCs, fit, loadings by level, paths, indirect and conditional effects with Monte Carlo CIs).")
         st.download_button("Download reproducible R script", sem_text.r_script_lavaan(rec.spec["model"], "data.csv",
                            {"cluster": rec.spec["cluster"], "estimator": rec.spec["estimator"], "missing": "ml" if rec.spec["missing"] == "fiml" else "listwise"}, True).encode(),
                            file_name=f"{rec.id}.R")
         ai_panel.panel(rec, "Two-level structural equation model (lavaan). Model:\n" + rec.spec["model"])
+
+
+def _hypotheses(rec):
+    """Hypotheses linked to estimates; support is judged from the intervals, never set by hand."""
+    st.markdown("**Hypotheses** (link each to the parameter that tests it; supported = 95% interval excludes zero in the expected direction)")
+    opts = msem_report.hyp_options(rec.output, rec.spec.get("defined_labels") or {})
+    keys = list(opts)
+    rows = pd.DataFrame(rec.hypotheses or [], columns=["code", "text", "param", "dir"])
+    ed = st.data_editor(rows, num_rows="dynamic", hide_index=True, width="stretch", key=f"hyp_{rec.id}",
+                        column_config={"code": st.column_config.TextColumn("Label", width="small"),
+                                       "text": st.column_config.TextColumn("Statement", width="large"),
+                                       "param": st.column_config.SelectboxColumn("Tested by", options=keys, width="medium",
+                                                                                 help="Path ('~|level|outcome|predictor') or defined effect (':=|name')"),
+                                       "dir": st.column_config.SelectboxColumn("Sign", options=["+", "-", "0"], width="small")})
+    rec.hypotheses = [{k: ("" if v is None or v != v else v) for k, v in h.items()} for h in ed.to_dict("records")]
+    ev = [(h, msem_report.hyp_eval(rec.output, h)) for h in rec.hypotheses]
+    shown = [{"Hypothesis": h["code"], "Tested by": opts.get(h["param"], h["param"]), "Estimate and interval": e["evidence"],
+              "Result": "✅ Supported" if e["ok"] else "❌ Not supported"} for h, e in ev if e]
+    if shown:
+        st.table(pd.DataFrame(shown))

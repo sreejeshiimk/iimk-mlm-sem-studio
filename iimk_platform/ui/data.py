@@ -178,7 +178,8 @@ def page():
         else:
             df = p.data
             op = st.radio("Transformation", ["Reverse-code items", "Composite score (mean of items)", "Dummy code a category", "Recode to a binary indicator",
-                                             "Log transform", "Standardise (z)", "Centre (grand mean or group mean)"], horizontal=False)
+                                             "Log transform", "Standardise (z)", "Centre (grand mean or group mean)",
+                                             "Product (interaction) term"], horizontal=False)
             nums = numeric_cols(df)
             new = None
             if op == "Reverse-code items":
@@ -254,9 +255,24 @@ def page():
                     d2 = df.copy(); nm = f"z_{v}"
                     d2[nm] = (d2[v] - d2[v].mean()) / d2[v].std()
                     new = (d2, "standardise", nm, f"{nm} = ({v} − {df[v].mean():.4g}) / {df[v].std():.4g}")
+            elif op == "Product (interaction) term":
+                teach("A product term carries an interaction (moderation). Centre both variables first so that their main effects are "
+                      "interpretable at the average of the other variable; for two Level-2 variables, centre over clusters.")
+                a1 = st.selectbox("First variable (e.g. the centred predictor)", nums, key="pr1")
+                a2 = st.selectbox("Second variable (e.g. the centred moderator)", [n for n in nums if n != a1], key="pr2")
+                nm = st.text_input("New variable name", f"{a1}x{a2}" if a1 and a2 else "", key="prn")
+                if a1 and a2:
+                    if nm in df.columns:
+                        st.error("A column with this name exists.")
+                    elif not nm or not nm.replace("_", "a").replace(".", "a").isalnum() or not nm[0].isalpha():
+                        st.error("Use letters, digits, _ and . only, starting with a letter.")
+                    elif st.button("Create product term"):
+                        d2 = df.copy(); d2[nm] = d2[a1] * d2[a2]
+                        new = (d2, "product term", nm, f"{nm} = {a1} × {a2}")
             else:
                 v = st.selectbox("Variable", nums)
-                how = st.radio("Centring", ["Grand-mean centred", "Group-mean centred (within-cluster deviation)", "Cluster mean (Level-2 aggregate)"])
+                how = st.radio("Centring", ["Grand-mean centred", "Group-mean centred (within-cluster deviation)", "Cluster mean (Level-2 aggregate)",
+                                            "Centred over clusters (Level-2 variable: each cluster counted once)"])
                 if how != "Grand-mean centred" and not p.cluster:
                     st.warning("Confirm the cluster identifier on tab 2 first.")
                 elif v and st.button("Create variable"):
@@ -265,8 +281,15 @@ def page():
                         nm = f"{v}_gmc"; d2[nm] = d2[v] - d2[v].mean(); f = f"{nm} = {v} − {df[v].mean():.4g}"
                     elif how.startswith("Group"):
                         nm = f"{v}_cwc"; d2[nm] = d2[v] - d2.groupby(p.cluster)[v].transform("mean"); f = f"{nm} = {v} − mean({v} | {p.cluster})"
-                    else:
+                    elif how.startswith("Cluster mean"):
                         nm = f"{v}_cm"; d2[nm] = d2.groupby(p.cluster)[v].transform("mean"); f = f"{nm} = mean({v} | {p.cluster})"
+                    else:
+                        nm = f"{v}_c"
+                        varies = int((d2.groupby(p.cluster)[v].nunique(dropna=True) > 1).sum())
+                        cm = d2.groupby(p.cluster)[v].first().mean()
+                        d2[nm] = d2[v] - cm; f = f"{nm} = {v} − {cm:.4g} (mean over {d2[p.cluster].nunique()} clusters)"
+                        if varies:
+                            st.warning(f"{v} varies inside {varies} clusters, so it is not a pure Level-2 variable; the first value per cluster was used for the mean.")
                     new = (d2, "centre", nm, f)
                 teach("Note: the HLM page centres predictors itself (and records it). Create centred columns here for CFA/SEM or the generalized models.")
             if new is not None:
