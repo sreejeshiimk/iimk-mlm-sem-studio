@@ -1133,7 +1133,15 @@ async function runChecks() {
     }
     add(group, `All ${want.length} parameter estimates and standard errors`, `max |Δ estimate| = ${maxd.toExponential(1)}, max |Δ SE| = ${maxse.toExponential(1)}`, `${want.length} parameters`, bad === 0, bad ? `${bad} outside tolerance` : "");
   };
-  const fitRowsCheck = (group, got, want) => { for (const [k, v] of Object.entries(want)) add(group, FITLAB[k] || k, C.fmt(got[k], 4), C.fmt(v, 4), close(got[k], v)); };
+  const fitRowsCheck = (group, got, want, twoLevel) => {
+    for (const [k, v] of Object.entries(want)) {
+      if (twoLevel && k === "chisq") {   // chi-square = 2 x (saturated - model log-likelihood); the saturated two-level model is iterative
+        const ok = Math.abs(got[k] - v) <= 0.005 * Math.abs(v) + 1e-3;
+        add(group, "χ² (tolerance 0.5%)", C.fmt(got[k], 4), C.fmt(v, 4), ok, "Newer lavaan versions estimate the saturated two-level model more precisely; the model log-likelihood row is the strict test.");
+      } else add(group, FITLAB[k] || k, C.fmt(got[k], 4), C.fmt(v, 4), close(got[k], v));
+    }
+  };
+  const loglCheck = (group, got, want) => add(group, "Model log-likelihood (strict)", C.fmt(got, 4), C.fmt(want, 4), Math.abs(got - want) <= 0.01);
   try {
     // 0. builder and validator
     const sahyaSyntax = C.buildMSEM(specFromState(SAHYA_SPEC()));
@@ -1160,7 +1168,8 @@ async function runChecks() {
     const dt = await rDataset("Demo.twolevel");
     const t1 = await rRun("msem.R", { model: ref.twolevel.model, cluster: "cluster", estimator: "ML", missing: "listwise" }, dt, ["y1", "y2", "y3", "x1", "x2", "x3", "w1", "w2", "cluster"]);
     if (t1.status !== "ok") throw new Error("Two-level model failed: " + t1.message);
-    fitRowsCheck("Two-level SEM — lavaan Demo.twolevel", t1.fit, ref.twolevel.fit);
+    fitRowsCheck("Two-level SEM — lavaan Demo.twolevel", t1.fit, ref.twolevel.fit, true);
+    loglCheck("Two-level SEM — lavaan Demo.twolevel", t1.fit.logl, ref.twolevel.logl);
     compareParams("Two-level SEM — lavaan Demo.twolevel", t1.params, ref.twolevel.params);
     render();
     // 4. Sahya teaching model (MLR)
@@ -1170,7 +1179,8 @@ async function runChecks() {
     if (t2.status !== "ok") throw new Error("Sahya model failed: " + t2.message);
     add("Two-level SEM — Sahya teaching model (MLR)", "Admissible solution", t2.admissible ? "yes" : "no", "yes", t2.admissible === true);
     add("Two-level SEM — Sahya teaching model (MLR)", "Observations used", t2.nobs, ref.sahya.nobs, t2.nobs === ref.sahya.nobs);
-    fitRowsCheck("Two-level SEM — Sahya teaching model (MLR)", t2.fit, ref.sahya.fit);
+    fitRowsCheck("Two-level SEM — Sahya teaching model (MLR)", t2.fit, ref.sahya.fit, true);
+    loglCheck("Two-level SEM — Sahya teaching model (MLR)", t2.fit.logl, ref.sahya.logl);
     compareParams("Two-level SEM — Sahya teaching model (MLR)", t2.params, ref.sahya.params);
   } catch (e) {
     add("Error", e.message || String(e), "", "", false);
@@ -1185,7 +1195,7 @@ function pCheck() {
   const gate = rGate(); if (gate) w.append(gate);
   const R = S.check;
   w.append(h("div", { class: "card" },
-    h("p", {}, "Four reference analyses are run: the lavaan CFA tutorial (Holzinger & Swineford, 1939), its measurement-invariance sequence, lavaan's two-level SEM tutorial (Demo.twolevel), and the Sahya FinServ teaching model. The reference values were computed with ", h("b", {}, "R 4.3.3 and lavaan 0.6-17"), " on a server; this browser runs ", h("b", {}, RT.versions.lavaan ? `lavaan ${RT.versions.lavaan}` : "the current lavaan"), ". Tolerance: estimates and fit within 0.001 + 0.1%; standard errors within 0.002 + 0.2% (small differences between lavaan versions are expected in the last decimals)."),
+    h("p", {}, "Four reference analyses are run: the lavaan CFA tutorial (Holzinger & Swineford, 1939), its measurement-invariance sequence, lavaan's two-level SEM tutorial (Demo.twolevel), and the Sahya FinServ teaching model. The reference values were computed with ", h("b", {}, "R 4.3.3 and lavaan 0.6-17"), " on a server; this browser runs ", h("b", {}, RT.versions.lavaan ? `lavaan ${RT.versions.lavaan}` : "the current lavaan"), ". Tolerance: estimates and fit within 0.001 + 0.1%; standard errors within 0.002 + 0.2%; model log-likelihoods within 0.01. Two-level χ² is allowed 0.5%, because newer lavaan versions estimate the saturated two-level model more precisely (the model itself is tested strictly through its log-likelihood)."),
     h("button", { class: "btn primary", disabled: RT.state !== "ready" || (R && !R.finished) || null, onclick: () => guard(runChecks) }, R && !R.finished ? "Running…" : "Run the checks (about 1 minute)")));
   if (R) {
     const pass = R.rows.filter(r => r.pass).length, all = R.rows.length;
