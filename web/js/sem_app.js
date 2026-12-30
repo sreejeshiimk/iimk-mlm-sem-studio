@@ -117,6 +117,7 @@ function rRun(script, input, table, cols) {
     if (table) await w.FS.writeFile(dir + "/data.csv", enc(C.toCSV(table, cols)));
     await w.evalRVoid(`local({ JOB_DIR <- "${dir}"; source("/iimk/common_web.R", local = TRUE); source("/iimk/${script}", local = TRUE) })`);
     const out = JSON.parse(dec(await w.FS.readFile(dir + "/output.json")));
+    if (out.warnings == null) out.warnings = []; else if (!Array.isArray(out.warnings)) out.warnings = [String(out.warnings)];  // a single message may arrive as a string
     try { await w.evalRVoid(`unlink("${dir}", recursive = TRUE)`); } catch { /* ignore */ }
     return out;
   });
@@ -444,7 +445,8 @@ function render() {
   );
   const page = document.getElementById("page"); page.innerHTML = "";
   const fn = { data: pData, model: pModel, results: pResults, export: pExport, check: pCheck, guide: pGuide }[S.page] || pData;
-  page.append(fn());
+  try { page.append(fn()); }
+  catch (e) { console.error(e); page.append(h("div", { class: "alert bad" }, h("b", {}, "This page could not be displayed. "), String(e && e.message || e), " Your data and model are kept; go back to the previous step and try again.")); }
   page.append(h("p", { class: "foot" }, `IIM Kozhikode MLM & SEM Studio ${APP_VERSION} · Prof. Sreejesh S. · Estimation by lavaan (Rosseel, 2012) in R via webR · data never leave this browser tab.`));
   const ov = document.getElementById("overlay"); if (ov) ov.remove();
   if (S.busy) {
