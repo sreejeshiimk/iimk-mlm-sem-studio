@@ -26,7 +26,7 @@ def hlm():
     import pandas as pd
     from iimk_platform import hlm_bridge
     st = hlm_bridge.new_state()
-    hlm_bridge.set_data(st, pd.read_excel(ROOT / "sample_data" / "classroom_teaching_style.xlsx"), "classroom")
+    hlm_bridge.set_data(st, pd.read_excel(ROOT / "tests" / "fixtures" / "validation" / "classroom_teaching_style.xlsx"), "classroom")
     hlm_bridge.run(st, dict(group="Classroom_ID", outcome="Performance", bootstrap=20, influence=False,
                             l1=[dict(name="Motivation", center="cwc")], random_slopes=["Motivation"]))
     return f"ICC = {st['R']['null']['icc']:.3f} (expected 0.394)"

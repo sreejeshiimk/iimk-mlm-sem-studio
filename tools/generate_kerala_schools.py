@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-OUT = ROOT / "sample_data"
+OUT = ROOT / "tests" / "fixtures" / "validation"
 rng = np.random.default_rng(20261230)
 
 DISTRICTS = ["Kozhikode", "Malappuram", "Kannur", "Thrissur", "Ernakulam", "Kottayam", "Palakkad", "Wayanad",

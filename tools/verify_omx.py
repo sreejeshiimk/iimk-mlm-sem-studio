@@ -34,7 +34,7 @@ lme4_table("1. Three levels, random intercepts, Level-2 and Level-3 predictors (
 k = kerala_schools_data(); s = kerala_spec_observed(); s.null_models = False
 used = sorted(set([s.cluster2, s.cluster3] + s.l1_vars() + s.l2_vars() + s.l3_vars()))
 r = lme4_table("2. Kerala Schools: three levels, random slope, cross-level moderation", s, k[used])
-truth = json.load(open(ROOT / "sample_data/kerala_schools_truth.json"))
+truth = json.load(open(ROOT / "tests/fixtures/validation/kerala_schools_truth.json"))
 pr = {p["label"]: p for p in r["params"]}
 out.extend(["### Recovery of the generating values (model 2)", "", "| Effect | True | Estimate (SE) |", "|---|---:|---:|"])
 for lab, nm, tv in [("b_Achievement_Hours_cwc", "Study hours (within classroom)", truth["b_hours"]), ("b_Achievement_SES", "SES", truth["b_ses"]),
