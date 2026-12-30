@@ -1,4 +1,4 @@
-"""Ready-made teaching examples (data preparation + model specification), used by the app and the tests."""
+"""The example case of the software (Konkan Fresh) and, separately, validation datasets used only by the test suite."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,13 +7,14 @@ import pandas as pd
 
 from .lavaan_syntax import Factor, LevelSpec, MSEMSpec, build_msem
 
-DATA = Path(__file__).resolve().parents[1] / "sample_data"
+DATA = Path(__file__).resolve().parents[1] / "sample_data"                      # the example case shown in the software (Konkan Fresh)
+VALIDATION = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "validation"   # datasets used only by the test suite
 
 
 def sahya_msem_data() -> pd.DataFrame:
     """Sahya FinServ RM survey merged with branch records; reverse-coded items; target rescaled to tens of points."""
-    rm = pd.read_csv(DATA / "sahya_rm_survey.csv")
-    br = pd.read_csv(DATA / "sahya_branch_records.csv")
+    rm = pd.read_csv(VALIDATION / "sahya_rm_survey.csv")
+    br = pd.read_csv(VALIDATION / "sahya_branch_records.csv")
     d = rm.merge(br, on="Branch_ID", how="left", validate="many_to_one")
     d["SE4r"] = 8 - d["SE4"]
     d["CC3r"] = 6 - d["CC3"]
@@ -42,7 +43,7 @@ def sahya_msem_model() -> str:
 
 
 # ------------------------------------------------------------------ Kerala Schools Learning Study (three levels; fictional, simulated)
-KERALA_FILE = DATA / "kerala_schools_students.csv"
+KERALA_FILE = VALIDATION / "kerala_schools_students.csv"
 
 
 def kerala_raw() -> pd.DataFrame:
@@ -135,3 +136,29 @@ KONKAN_HYPOTHESES = [
     {"code": "H6a", "text": "The indirect effect through service climate is weaker in stores with higher workload pressure (moderated mediation).", "param": ":=|index_modmed_b1", "dir": "-"},
     {"code": "H6b", "text": "The indirect effect through psychological safety is weaker in stores with higher workload pressure (moderated mediation).", "param": ":=|index_modmed_b2", "dir": "-"},
 ]
+
+
+# Advanced page (OpenMx): extensions of the Konkan Fresh case with scale means
+def konkan_advanced_data() -> pd.DataFrame:
+    """Analysis-ready Konkan data plus scale means and their within-store (store-mean centred) parts."""
+    d = konkan_msem_data()
+    for k, its in KONKAN_ITEMS.items():
+        d[f"{k}_m"] = d[its].mean(axis=1, skipna=False)
+        d[f"{k}_cwc"] = d[f"{k}_m"] - d.groupby("Store_ID")[f"{k}_m"].transform("mean")
+    return d
+
+
+def konkan_spec_observed():
+    """Random slope of psychological safety on customer-oriented behaviour across stores; workload as cross-level moderator."""
+    from .omx_spec import OmxSpec
+    return OmxSpec(cluster2="Store_ID", regressions=[{"y": "COB_m", "x": ["PS_cwc", "SC_cwc"]}],
+                   random_intercepts=[{"var": "COB_m", "levels": ["2"]}], random_slopes=[{"y": "COB_m", "x": "PS_cwc", "levels": ["2"]}],
+                   level2_predictors=[{"target": "ri:COB_m", "x": ["SL_c", "WL_c"]}, {"target": "rs:COB_m:PS_cwc", "x": ["WL_c"]}])
+
+
+def konkan_spec_latent():
+    """Customer-oriented behaviour as a latent factor (4 items) with a store-level random intercept predicted by leadership and workload."""
+    from .omx_spec import OmxSpec
+    return OmxSpec(cluster2="Store_ID", factors=[{"name": "COB", "items": ["COB1", "COB2", "COB3", "COB4"]}],
+                   regressions=[{"y": "COB", "x": ["PS_cwc", "SC_cwc"]}], random_intercepts=[{"var": "COB", "levels": ["2"]}],
+                   level2_predictors=[{"target": "ri:COB", "x": ["SL_c", "WL_c"]}])

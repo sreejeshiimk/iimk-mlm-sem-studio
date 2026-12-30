@@ -225,6 +225,30 @@ def build_msem(spec: MSEMSpec) -> str:
     return "\n".join(lines)
 
 
+def measurement_spec(spec: MSEMSpec) -> MSEMSpec | None:
+    """The measurement model of a two-level SEM (first step of the two-step approach): the same factors, equal loadings and
+    fixed residuals, with all structural paths replaced by correlations among the factors at each level. None if a level has
+    no factors."""
+    def lv(L: LevelSpec) -> LevelSpec:
+        names = [f.name for f in L.factors]
+        return LevelSpec(factors=list(L.factors), covariances=[(a, b) for i, a in enumerate(names) for b in names[i + 1:]],
+                         zero_residuals=list(L.zero_residuals))
+    if not spec.within.factors or not spec.between.factors:
+        return None
+    return MSEMSpec(within=lv(spec.within), between=lv(spec.between), equal_loadings=list(spec.equal_loadings))
+
+
+def screen_spec(spec: MSEMSpec, columns) -> dict:
+    """What the R script screens: each within-level factor's items (as a scale) and the observed between-level predictors."""
+    items = {f.items[0] for f in spec.within.factors} | {i for f in spec.within.factors for i in f.items}
+    l2 = []
+    for y, xs in spec.between.regressions:
+        for x in [y] + list(xs):
+            if x in columns and x not in items and x not in l2:
+                l2.append(x)
+    return {"scales": {(f.name[:-1] if f.name.endswith("w") else f.name): list(f.items) for f in spec.within.factors}, "level2": l2}
+
+
 def defined_descriptions(spec: MSEMSpec, value_labels: dict | None = None) -> dict[str, str]:
     """Plain-language description of every defined parameter build_msem creates (for tables and reports)."""
     out, lv = {}, {"w": "within", "b": "between"}
