@@ -38,6 +38,13 @@ def test_hypotheses_and_report_from_reference_output():
     assert direct["pvalue"] > .05                   # no direct effect beyond the mediators
 
 
+def test_screening_and_measurement_step():
+    checks = sem_text.screening_checks(REF)
+    assert len(checks) == 14 and all(c["status"] == "ok" for c in checks), [c for c in checks if c["status"] != "ok"]
+    M = REF["measurement"]
+    assert M["converged"] and M["admissible"] and len(M["ave"]) == 6
+
+
 def test_publication_report_builds(tmp_path):
     import subprocess, sys
     out = tmp_path / "r.docx"
@@ -46,7 +53,8 @@ def test_publication_report_builds(tmp_path):
     from docx import Document
     txt = "\n".join(p.text for p in Document(out).paragraphs)
     assert "8 of 8 hypotheses were supported" in txt and "Monte Carlo" in txt and "Hayes, 2015" in txt
-    assert len(Document(out).tables) == 6
+    assert len(Document(out).tables) == 8
+    assert "14 of 14 screening and assumption checks were met" in txt and "Fornell & Larcker, 1981" in txt
 
 
 @pytest.mark.skipif(rscript_path() is None, reason="R not installed")

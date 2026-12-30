@@ -32,7 +32,7 @@ async def main():
         assert await wait_text(pg, "Results · msem-", 600), "no results"
         await pg.wait_for_timeout(4000)
         main = await pg.locator("[data-testid='stMain']").inner_text()
-        for t in ["Monte Carlo 95% CIs: 20,000 draws", "at low workload pressure (−1 SD)", "Admissible solution"]:
+        for t in ["Monte Carlo 95% CIs: 20,000 draws", "at low workload pressure (−1 SD)", "Admissible solution", "14 of 14 met"]:
             assert t in main, "results lack: " + t
         assert main.count("Supported") >= 8 and "Not supported" not in main, "hypotheses"
         await pg.screenshot(path="/tmp/studio_konkan_results.png", full_page=True)

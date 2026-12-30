@@ -1,4 +1,4 @@
-"""Browser test of the 'Advanced: 3 levels & random slopes' page (Streamlit must be running: streamlit run app.py --server.port 8502)."""
+"""Browser test of the 'Advanced: 3 levels & random slopes' page on the Konkan Fresh example (Streamlit must be running: streamlit run app.py --server.port 8502)."""
 import asyncio
 import sys
 
@@ -22,7 +22,7 @@ async def main():
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         await pg.goto(URL + "/advanced"); await pg.wait_for_timeout(4000)
-        await pg.get_by_role("button", name="Load Kerala Schools example (3 levels)").click()
+        await pg.get_by_role("button", name="Load the Konkan Fresh example").click()
         assert await wait_text(pg, "Model equations", 60), "builder did not appear"
         await pg.wait_for_timeout(2000)
         assert await pg.locator("[data-testid='stException']").count() == 0, "exception on page"
@@ -35,7 +35,7 @@ async def main():
         assert "e\nx\nc\nl" not in main, "warning text split into characters"
         print("observed model: results shown; lme4 agreement line:", bool(ok))
         await pg.screenshot(path="/tmp/adv_observed.png", full_page=True)
-        await pg.get_by_role("button", name="Teaching model: 3-level SEM with an engagement factor").click(); await pg.wait_for_timeout(3000)
+        await pg.get_by_role("button", name="Latent factor with a random intercept (Konkan)").click(); await pg.wait_for_timeout(3000)
         assert not await pg.get_by_text("Fix before running", exact=False).count(), "latent spec reported problems"
         await pg.get_by_role("button", name="Estimate the model").click()
         assert await wait_text(pg, "Results · omx-002", 900), "latent model results did not appear"

@@ -114,7 +114,7 @@ def test_satterthwaite_matches_lmertest_reference():
 
 @needs_r
 def test_glmm_binary_matches_direct_glmer():
-    c = pd.read_excel(ROOT / "sample_data" / "classroom_teaching_style.xlsx")
+    c = pd.read_excel(ROOT / "tests" / "fixtures" / "validation" / "classroom_teaching_style.xlsx")
     c["Pass"] = (c.Performance >= 75).astype(int)
     c["Mot_cwc"] = c.Motivation - c.groupby("Classroom_ID").Motivation.transform("mean")
     c["Lecture"] = (c.Teaching_Style == "Lecture").astype(int)

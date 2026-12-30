@@ -31,18 +31,29 @@ def test_site_r_scripts_are_the_server_scripts():
 
 
 def test_browser_wrapper_runs_server_scripts(tmp_path):
-    """common_web.R + unchanged msem.R give the same Sahya result as the server runner."""
+    """common_web.R + the unchanged msem.R give the website's reference result for the Konkan Fresh case job
+    (structural model, measurement model, screening and identical Monte Carlo intervals)."""
     if shutil.which("Rscript") is None:
         pytest.skip("R not installed")
-    import json
-    from iimk_platform.examples import sahya_msem_data, sahya_msem_model
+    import json, re
+    from iimk_platform.examples import konkan_msem_data
+    from iimk_platform.lavaan_syntax import IDENT
+    ref = json.load(open(ROOT / "web" / "selftest_reference.json"))["konkan"]
     d = tmp_path / "job"; d.mkdir()
-    json.dump({"model": sahya_msem_model(), "cluster": "Branch_ID", "estimator": "MLR", "missing": "listwise"}, open(d / "input.json", "w"))
-    sahya_msem_data().to_csv(d / "data.csv", index=False)
+    inp = {"model": ref["model"], "cluster": "Store_ID", "estimator": "MLR", "missing": "listwise", "mc_reps": ref["mc_reps"], "mc_seed": ref["mc_seed"],
+           "measurement_model": ref["measurement_model"], "screen": ref["screen"]}
+    json.dump(inp, open(d / "input.json", "w"))
+    data = konkan_msem_data()
+    used = [c for c in data.columns if c in set(re.findall(IDENT, ref["model"]))] + ["Store_ID"]
+    data[used].to_csv(d / "data.csv", index=False, na_rep="NA")
     code = f'local({{ JOB_DIR <- "{d}"; source("{ROOT}/web/r/common_web.R", local = TRUE); eval(parse(text = readLines("{ROOT}/iimk_platform/r/msem.R")[-1]), envir = environment()) }})'
-    r = subprocess.run(["Rscript", "-e", code], capture_output=True, text=True, timeout=300)
+    r = subprocess.run(["Rscript", "-e", code], capture_output=True, text=True, timeout=900)
     assert r.returncode == 0, r.stderr
     o = json.load(open(d / "output.json"))
-    assert o["status"] == "ok" and o["admissible"] and abs(o["fit"]["chisq"] - 70.725) < 1e-3
-    ref = json.load(open(ROOT / "web" / "selftest_reference.json"))
-    assert abs(o["fit"]["chisq"] - ref["sahya"]["fit"]["chisq"]) < 1e-9
+    assert o["status"] == "ok" and o["admissible"] and o["nobs"] == ref["nobs"]
+    assert abs(o["fit"]["logl"] - ref["logl"]) < 1e-6
+    got = {m["name"]: m for m in o["mc_ci"]["rows"]}
+    for m in ref["mc"]:
+        for k in ("est", "ci.lower", "ci.upper"):
+            assert abs(got[m["name"]][k] - m[k]) < 1e-9, (m["name"], k)
+    assert abs(o["measurement"]["fit"]["chisq"] - ref["measurement_fit"]["chisq"]) < 1e-6

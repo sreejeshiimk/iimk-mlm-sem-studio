@@ -23,9 +23,13 @@ REF = json.loads((ROOT / "docs/benchmarks/konkan_reference_result.json").read_te
 import sys
 sys.path.insert(0, str(ROOT))
 from iimk_platform.examples import konkan_msem_spec, konkan_raw   # noqa: E402
-from iimk_platform.lavaan_syntax import build_msem              # noqa: E402
+from iimk_platform.examples import konkan_msem_data             # noqa: E402
+from iimk_platform.lavaan_syntax import build_msem, measurement_spec, screen_spec   # noqa: E402
 
-PY_MODEL = build_msem(konkan_msem_spec(float(konkan_raw()[1]["Workload_Pressure"].std())))
+_SP = konkan_msem_spec(float(konkan_raw()[1]["Workload_Pressure"].std()))
+PY_MODEL = build_msem(_SP)
+PY_MEAS = build_msem(measurement_spec(_SP))
+PY_SCREEN = screen_spec(_SP, list(konkan_msem_data().columns))
 
 STUB = """
 const files = new Map();
@@ -70,7 +74,7 @@ async def main():
         await pg.route("https://cdnjs.cloudflare.com/**", lambda r: r.fulfill(status=200, content_type="text/javascript", body=""))
         await pg.add_init_script(f"window.__REF = {json.dumps(REF)};")
         await pg.goto(url); await pg.wait_for_timeout(1500)
-        await pg.get_by_role("button", name="Konkan Fresh — moderated two-level mediation (analysis-ready)").click()
+        await pg.get_by_role("button", name="Konkan Fresh — analysis-ready, with the case model and hypotheses").click()
         await pg.wait_for_timeout(1200)
         body = await pg.locator("body").inner_text()
         assert "SLxWL = SL_c × WL_c" in body and "PS3r = 8 − PS3" in body, "preparation log missing"
@@ -82,9 +86,10 @@ async def main():
         await pg.wait_for_timeout(2500)
         jobs = await pg.evaluate("window.__jobs")
         assert jobs and jobs[-1]["script"] == "msem.R" and jobs[-1]["input"]["mc_reps"] == 20000 and jobs[-1]["input"]["cluster"] == "Store_ID", jobs
+        assert jobs[-1]["input"]["measurement_model"].strip() == PY_MEAS.strip() and jobs[-1]["input"]["screen"] == PY_SCREEN
         assert jobs[-1]["input"]["model"].strip() == PY_MODEL.strip()
         body = await pg.locator("body").inner_text()
-        for t in ["Index of moderated mediation (SLxWL) for SL_c → SCb → COBb", "at low workload pressure (−1 SD)", "Monte Carlo", "[0.071, 0.269]"]:
+        for t in ["Index of moderated mediation (SLxWL) for SL_c → SCb → COBb", "at low workload pressure (−1 SD)", "Monte Carlo", "[0.069, 0.266]", "Data screening and assumption checks (14 of 14 met)"]:
             assert t in body, "results page lacks: " + t
         await pg.screenshot(path="/tmp/web_konkan_results.png", full_page=True)
         await pg.get_by_text("Report & export", exact=False).first.click(); await pg.wait_for_timeout(1200)
@@ -96,8 +101,9 @@ async def main():
         path = "/tmp/web_konkan_report.html"
         await (await dl.value).save_as(path)
         html = pathlib.Path(path).read_text()
-        for t in ["Summary of Hypothesis Tests", "8 of 8 hypotheses were supported", "Descriptive Statistics and Intraclass Correlations",
-                  "Measurement Model: Factor Loadings at Each Level", "Index of Moderated Mediation", "Hayes, A. F. (2015)", "[.071, .269]"]:
+        for t in ["Summary of Hypothesis Tests", "8 of 8 hypotheses were supported", "Descriptive Statistics, Distributions and Intraclass Correlations",
+                  "Measurement Model: Factor Loadings at Each Level", "Index of Moderated Mediation", "Hayes, A. F. (2015)", "[.069, .266]",
+                  "Data Screening and Assumption Checks", "14 of 14 screening and assumption checks were met", "Factor Correlations at Each Level"]:
             assert t in html, "report lacks: " + t
         rp = await b.new_page(viewport={"width": 1000, "height": 1300})
         await rp.goto("file://" + path); await rp.screenshot(path="/tmp/web_konkan_report.png", full_page=True)

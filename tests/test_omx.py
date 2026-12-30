@@ -99,7 +99,7 @@ def test_kerala_teaching_model_recovers_generating_values():
     s = kerala_spec_observed(); s.null_models = False
     used = sorted(set([s.cluster2, s.cluster3] + s.l1_vars() + s.l2_vars() + s.l3_vars()))
     r = run_r("omx", s.payload(), d[used], timeout=1200)
-    truth = json.load(open("sample_data/kerala_schools_truth.json"))
+    truth = json.load(open("tests/fixtures/validation/kerala_schools_truth.json"))
     pr = {p["label"]: p for p in r["params"]}
     for lab, true in [("b_Achievement_Hours_cwc", truth["b_hours"]), ("g_2_rs2_Achievement__Hours_cwc_Support_c", truth["g_hours_support"])]:
         assert abs(pr[lab]["est"] - true) < 3 * pr[lab]["se"], (lab, pr[lab]["est"], true)

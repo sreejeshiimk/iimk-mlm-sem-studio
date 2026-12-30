@@ -15,7 +15,7 @@ def case(nm,df,spec,sep=','):
         o=web.build_outputs('T','A','B'); json.loads(web.results())
         res.append((nm,'OK',f"{time.time()-t:.0f}s models={list(R['models'])} warn={len(R['warnings'])} sizes={ {k:len(v)//1000 for k,v in o.items()} }"))
     except Exception as ex: res.append((nm,'FAIL',traceback.format_exc()[-1500:]))
-cl=pd.read_excel(''+str(__import__('pathlib').Path(__file__).resolve().parents[1]/'sample_data'/'classroom_teaching_style.xlsx')+'')
+cl=pd.read_excel(''+str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tests'/'fixtures'/'validation'/'classroom_teaching_style.xlsx')+'')
 base=dict(group='Classroom_ID',outcome='Performance',group_label='Classroom',bootstrap=100,influence=False)
 case('classroom full',cl,{**base,'l1':[{'name':'Motivation','center':'cwc','add_group_mean':True}],'l2':[{'name':'Teaching_Style','column':'Teaching_Style','kind':'categorical','reference':'Discussion'}],'random_slopes':['Motivation'],'cross_level':[['Motivation','Teaching_Style']],'influence':True})
 case('numeric-coded moderator',cl,{**base,'l1':[{'name':'Motivation','center':'cwc'}],'l2':[{'name':'Style_Code','column':'Style_Code','kind':'categorical','reference':'0'}],'random_slopes':['Motivation'],'cross_level':[['Motivation','Style_Code']]})
