@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 40 40%27%3E%3Crect width=%2740%27 height=%2740%27 rx=%278%27 fill=%27%23132a46%27/%3E%3Ccircle cx=%2714%27 cy=%2722%27 r=%278%27 fill=%27none%27 stroke=%27%23e2b13c%27 stroke-width=%272.4%27/%3E%3Ccircle cx=%2726%27 cy=%2722%27 r=%278%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%272.4%27/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multilevel regression · IIM Kozhikode MLM &amp; SEM Studio</title>
+<meta name="description" content="Two-level multilevel modelling in the browser, from data to an APA-style report. Developed by Prof. Sreejesh S.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>
+<style>
+:root{
+  --ink:#16202c; --ink-2:#3d4a5a; --muted:#6b7686; --line:#dde3ea; --line-2:#eef2f6;
+  --bg:#f5f7fa; --card:#ffffff; --navy:#132a46; --navy-2:#1d3d63; --accent:#b8892b; --accent-soft:#f7efdd;
+  --ok:#1f7a4d; --ok-soft:#e5f4ec; --warn:#9a6200; --warn-soft:#fdf3df; --bad:#a3302a; --bad-soft:#fbe9e7; --info:#1d4f86; --info-soft:#e7f0fa;
+  --radius:10px; --shadow:0 1px 2px rgba(16,32,52,.06),0 4px 14px rgba(16,32,52,.05);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 "Source Sans 3",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;color:var(--navy);margin:0 0 .5rem;line-height:1.25}
+h2{font-size:1.55rem} h3{font-size:1.12rem;font-family:"Source Sans 3",sans-serif;font-weight:700}
+a{color:var(--info)}
+button,input,select,textarea{font:inherit;color:inherit}
+/* ---------- top bar ---------- */
+.topbar{position:sticky;top:0;z-index:30;background:var(--navy);color:#fff;display:flex;align-items:center;gap:14px;padding:10px 22px;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand svg{flex:none}
+.brand .t1{font-family:"Source Serif 4",Georgia,serif;font-weight:700;font-size:1.18rem;letter-spacing:.2px;white-space:nowrap}
+.brand .t2{font-size:.8rem;color:#c9d4e2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spacer{flex:1}
+.topnav{display:flex;gap:4px;flex-wrap:wrap}.topnav a{color:#dfe7f1;text-decoration:none;font-weight:600;font-size:.88rem;padding:6px 10px;border-radius:7px;white-space:nowrap}.topnav a:hover{background:rgba(255,255,255,.1)}.topnav a.on{background:#fff;color:#132a46}
+@media (max-width:1100px){.topnav{display:none}}
+.pill{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:4px 12px;font-size:.8rem;font-weight:600;background:rgba(255,255,255,.1);color:#e6edf6;white-space:nowrap}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:#e2b13c;box-shadow:0 0 0 3px rgba(226,177,60,.25)}
+.pill.ready .dot{background:#4cc38a;box-shadow:0 0 0 3px rgba(76,195,138,.25)}
+.pill.error .dot{background:#ff6b5f}
+/* ---------- layout ---------- */
+.shell{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:calc(100vh - 58px)}
+.rail{background:#fff;border-right:1px solid var(--line);padding:18px 14px;position:sticky;top:58px;height:calc(100vh - 58px);overflow:auto}
+.rail .lbl{font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700;margin:6px 10px 8px}
+.nav{list-style:none;margin:0;padding:0}
+.nav button{width:100%;display:flex;align-items:center;gap:11px;border:0;background:none;text-align:left;padding:9px 10px;border-radius:8px;cursor:pointer;color:var(--ink-2);font-weight:600}
+.nav button:hover{background:var(--line-2)}
+.nav button.active{background:var(--navy);color:#fff}
+.nav .num{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:.8rem;border:1.5px solid var(--line);background:#fff;color:var(--ink-2);flex:none}
+.nav button.active .num{border-color:#fff;background:transparent;color:#fff}
+.nav button.done .num{background:var(--ok);border-color:var(--ok);color:#fff}
+.nav button:disabled{opacity:.45;cursor:not-allowed}
+.rail .status{margin-top:18px;border-top:1px solid var(--line);padding-top:14px;font-size:.86rem;color:var(--ink-2)}
+.rail .status div{margin-bottom:8px}
+.rail .status b{color:var(--navy)}
+.main{padding:26px 34px 60px;min-width:0}
+.page{max-width:1240px;margin:0 auto}
+.page-head{display:flex;align-items:flex-end;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.page-head p{margin:.2rem 0 0;color:var(--muted)}
+.kicker{font-size:.75rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--accent)}
+/* ---------- cards & controls ---------- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px 22px;margin-bottom:18px}
+.card h3{display:flex;align-items:center;gap:10px}
+.card h3 .n{width:24px;height:24px;border-radius:6px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-size:.8rem}
+.sub{color:var(--muted);font-size:.9rem;margin:-.2rem 0 .9rem}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))} .g3{grid-template-columns:repeat(3,minmax(0,1fr))} .g4{grid-template-columns:repeat(4,minmax(0,1fr))} .g6{grid-template-columns:repeat(6,minmax(0,1fr))}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:.84rem;font-weight:600;color:var(--ink-2);min-width:0}
+input[type=text],input[type=number],select,textarea{width:100%;border:1px solid #cdd5df;border-radius:7px;padding:8px 10px;background:#fff;min-width:0}
+input:focus,select:focus,textarea:focus{outline:2px solid #9cc0ea;border-color:#6d9ed6}
+.check{display:flex;align-items:center;gap:8px;font-size:.88rem;font-weight:600;color:var(--ink-2);cursor:pointer}
+.check input{width:16px;height:16px;accent-color:var(--navy)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid #c6d0dc;background:#fff;color:var(--navy);border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer;white-space:nowrap}
+.btn:hover{background:#f1f5f9}
+.btn.small{padding:4px 10px;font-size:.8rem;font-weight:600}
+.hyps{display:flex;flex-direction:column;gap:10px;margin:6px 0 16px}
+.hyp{border:1px solid var(--line);border-left:5px solid var(--line);border-radius:8px;padding:10px 14px;background:#fff}
+.hyp.ok{border-left-color:var(--ok)}.hyp.no{border-left-color:var(--bad)}.hyp.warn{border-left-color:var(--warn)}
+.hyp .hh{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.hyp .hid{font-weight:800;color:var(--navy)}.hyp .hst{flex:1;font-weight:600;min-width:200px}
+.hyp .verdict{font-size:.78rem;font-weight:800;border-radius:5px;padding:2px 8px;white-space:nowrap}
+.hyp.ok .verdict{background:var(--ok-soft);color:var(--ok)}.hyp.no .verdict{background:var(--bad-soft);color:var(--bad)}.hyp.warn .verdict{background:var(--warn-soft);color:var(--warn)}
+.hyp p{margin:6px 0 0;font-size:.92rem;line-height:1.55;color:var(--ink-2)}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.primary:hover{background:var(--navy-2)}
+.btn.gold{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.big{padding:12px 22px;font-size:1.02rem}
+.btn.sm{padding:5px 10px;font-size:.82rem}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.drop{border:2px dashed #b9c6d6;border-radius:12px;padding:26px;text-align:center;background:#fafcfe;cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:var(--navy-2);background:#f0f5fb}
+.drop .big{font-weight:700;color:var(--navy);font-size:1.05rem}
+.drop small{color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:5px 12px;font-size:.86rem;cursor:pointer;user-select:none;color:var(--ink-2);font-weight:600}
+.chip:hover{border-color:var(--navy-2)}
+.chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.chip .ty{font-size:.7rem;opacity:.7;margin-left:5px;font-weight:600}
+.picker .search{max-width:280px;margin-bottom:8px}
+.picker .empty{color:var(--muted);font-size:.88rem}
+.vcfg{border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin-top:10px;background:#fbfcfe}
+.vcfg .vh{display:flex;align-items:center;gap:10px;margin-bottom:8px;font-weight:700;color:var(--navy)}
+.vcfg .vh .tag{font-size:.72rem;background:var(--line-2);color:var(--ink-2);border-radius:5px;padding:1px 7px;font-weight:700}
+.tag{font-size:.72rem;background:var(--line-2);color:var(--ink-2);border-radius:5px;padding:1px 7px;font-weight:700}
+.alert{border-radius:9px;padding:11px 14px;margin:10px 0;font-size:.92rem;border:1px solid}
+.alert.info{background:var(--info-soft);border-color:#c6dbf3;color:#173d66}
+.alert.warn{background:var(--warn-soft);border-color:#f0d9a8;color:#6b4500}
+.alert.err{background:var(--bad-soft);border-color:#f1c4bf;color:#7d221d}
+.alert.ok{background:var(--ok-soft);border-color:#bfe3cf;color:#145236}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0 16px}
+.metric{background:#fff;border:1px solid var(--line);border-radius:9px;padding:12px 14px;border-top:3px solid var(--navy)}
+.metric .l{font-size:.78rem;color:var(--muted);font-weight:600}
+.metric .v{font-family:"Source Serif 4",Georgia,serif;font-size:1.55rem;font-weight:700;color:var(--navy);line-height:1.2;margin-top:2px;font-variant-numeric:tabular-nums}
+.metric .h{font-size:.76rem;color:var(--ink-2);margin-top:2px}
+.tablewrap{overflow:auto;border:1px solid var(--line);border-radius:9px;background:#fff;max-height:520px}
+table.t{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums}
+table.t th{position:sticky;top:0;background:#f3f6f9;text-align:left;font-weight:700;color:var(--ink-2);border-bottom:1px solid var(--line);padding:8px 10px;white-space:nowrap;z-index:1}
+table.t td{border-bottom:1px solid var(--line-2);padding:7px 10px;vertical-align:top}
+table.t tr:hover td{background:#fafbfd}
+table.t td.num{text-align:right;white-space:nowrap}
+table.t td.first{font-weight:600;color:var(--ink);white-space:pre-wrap}
+table.t tr.sect td{background:#f7f9fb;font-weight:700;color:var(--navy)}
+.tbl-title{font-weight:700;color:var(--navy);margin:16px 0 6px;font-size:.95rem}
+.tbl-note{font-size:.8rem;color:var(--muted);margin-top:5px}
+.eqbox{border:1px solid var(--line);border-radius:10px;background:linear-gradient(180deg,#fbfcfe,#fff);padding:14px 18px;margin:12px 0 16px;overflow-x:auto}
+.eqbox .eh{font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:4px 0 2px}
+.eqbox .katex-display{margin:.45em 0}
+.chipline{display:inline-block;background:var(--accent-soft);color:#7b5a12;border-radius:999px;padding:3px 13px;font-size:.8rem;font-weight:700;margin:4px 0 6px}
+.md p{margin:.45rem 0}
+.md{margin:8px 0}
+.mdtitle{font-weight:700;color:var(--navy);margin-top:16px}
+.decision{border-left:5px solid var(--accent);background:#fffaf0;padding:12px 16px;border-radius:6px;margin:14px 0;font-weight:500}
+.figs{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,580px));gap:16px;margin:12px 0}
+.figs figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px}
+.figs figure.wide{grid-column:1/-1}
+.figs figure.wide img{max-width:900px}
+.figs img{width:100%;display:block;margin:0 auto}
+.figs figcaption{font-size:.8rem;color:var(--muted);margin-top:6px;text-align:center}
+.brow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
+details.dt{border:1px solid var(--line);border-radius:9px;background:#fff;margin:12px 0;padding:0 14px}
+details.dt summary{cursor:pointer;padding:10px 0;font-weight:700;color:var(--navy)}
+.tabs{display:flex;flex-wrap:wrap;gap:2px 4px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.tabs button{border:0;background:none;padding:10px 14px;font-weight:700;color:var(--muted);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+.tabs button.active{color:var(--navy);border-bottom-color:var(--accent)}
+.hero{background:linear-gradient(135deg,var(--navy) 0%,#22476f 100%);color:#fff;border-radius:14px;padding:30px 34px;margin-bottom:20px;position:relative;overflow:hidden}
+.hero h1{color:#fff;font-size:2rem;margin-bottom:.4rem}
+.hero p{color:#d8e2ee;max-width:760px;margin:.2rem 0 1rem;font-size:1.02rem}
+.hero .art{position:absolute;right:-30px;top:-30px;opacity:.13}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.step{border:1px solid var(--line);border-radius:10px;padding:14px;background:#fff}
+.step .k{font-size:.72rem;font-weight:800;letter-spacing:.08em;color:var(--accent);text-transform:uppercase}
+.step .h{font-weight:700;color:var(--navy);margin:2px 0 4px}
+.step .d{font-size:.86rem;color:var(--ink-2)}
+ul.clean{margin:.3rem 0;padding-left:1.1rem} ul.clean li{margin:.2rem 0}
+.overlay{position:fixed;inset:0;background:rgba(14,26,42,.55);display:none;align-items:center;justify-content:center;z-index:100;backdrop-filter:blur(2px)}
+.overlay.show{display:flex}
+.modal{background:#fff;border-radius:14px;padding:26px 30px;width:min(520px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.bar{height:10px;background:var(--line-2);border-radius:99px;overflow:hidden;margin:14px 0 8px}
+.bar>div{height:100%;width:0;background:linear-gradient(90deg,var(--navy),var(--accent));transition:width .4s}
+.toast{position:fixed;right:20px;bottom:20px;z-index:200;max-width:460px;display:flex;flex-direction:column;gap:8px}
+.toast .alert{box-shadow:var(--shadow);margin:0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:.9rem}
+.kv b{color:var(--ink-2)}
+.muted{color:var(--muted)}
+.spinner{width:16px;height:16px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:spin 1s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+.footer{margin-top:30px;color:var(--muted);font-size:.8rem;text-align:center}
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .rail{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:10px}
+  .rail .status,.rail .lbl{display:none}
+  .nav{display:flex;overflow-x:auto;gap:4px}
+  .nav button{white-space:nowrap;padding:7px 9px}
+  .main{padding:16px}
+  .g2,.g3,.g4,.g6,.brow{grid-template-columns:1fr}
+  .brand .t2{display:none}
+  .figs{grid-template-columns:1fr}
+}
+@media print{
+  .topbar,.rail,.tabs,.no-print,.toast{display:none!important}
+  .shell{display:block}
+  .main{padding:0}
+  body{background:#fff}
+  .card,.figs figure,.metric{box-shadow:none}
+  .tabpanel{display:block!important;page-break-before:always}
+  .tablewrap{max-height:none;overflow:visible}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html" style="color:inherit;text-decoration:none" title="Home">
+    <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="#d9aa48" stroke-width="2.2"/><circle cx="13.5" cy="22" r="7.5" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="26.5" cy="22" r="7.5" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="11" cy="21" r="1.7" fill="#fff"/><circle cx="15.5" cy="24.5" r="1.7" fill="#fff"/><circle cx="14" cy="18.5" r="1.7" fill="#fff"/><circle cx="25" cy="19" r="1.7" fill="#fff"/><circle cx="29" cy="22.5" r="1.7" fill="#fff"/><circle cx="24.5" cy="25.5" r="1.7" fill="#fff"/></svg>
+    <div style="min-width:0">
+      <div class="t1">IIM Kozhikode MLM &amp; SEM Studio</div>
+      <div class="t2">Multilevel regression (HLM), from data and hypotheses to a journal-style report · Prof. Sreejesh S. · engine v1.3.0</div>
+    </div>
+  </a>
+  <div class="spacer"></div>
+  <nav class="topnav" aria-label="Sections"><a href="index.html">Home</a><a href="hlm.html" class="on">Multilevel regression</a><a href="sem.html">Multilevel SEM &amp; CFA</a><a href="cases.html">Cases</a></nav>
+  <span class="pill" id="enginePill"><span class="dot"></span><span id="engineText">Starting the statistics engine…</span></span>
+</header>
+<div class="shell">
+  <aside class="rail">
+    <div class="lbl">Workflow</div>
+    <ul class="nav" id="nav"></ul>
+    <div class="status" id="railStatus"></div>
+  </aside>
+  <main class="main"><div class="page" id="page"></div></main>
+</div>
+<div class="overlay" id="runOverlay"><div class="modal">
+  <h3 style="margin-bottom:4px">Estimating the multilevel models</h3>
+  <div class="muted" style="font-size:.9rem">All computation runs on this computer. Large models with the influence analysis can take a few minutes.</div>
+  <div class="bar"><div id="runBar"></div></div>
+  <div class="row" style="justify-content:space-between"><span id="runMsg" style="font-weight:600">Starting…</span><span class="muted" id="runTime">0 s</span></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script id="workerSrc" type="text/js-worker">
+// Web Worker: runs Python (Pyodide) and the MLM engine off the main thread.
+let py = null, web = null, readyResolve, readyReject;
+const ready = new Promise((res, rej) => { readyResolve = res; readyReject = rej; });
+ready.catch(() => {});   // failures are reported to the page through the "fatal" message
+
+function post(msg, transfer) { self.postMessage(msg, transfer || []); }
+
+async function init(cfg) {
+  try {
+    post({ type: "status", text: "Downloading the Python runtime…" });
+    // connectivity check first, so that a blocked network gives a clear message instead of a silent hang
+    const probe = await fetch(cfg.base + "pyodide-lock.json", { cache: "force-cache" }).catch(() => null);
+    const lock = probe && probe.ok ? await probe.json().catch(() => null) : null;
+    if (!lock || !lock.packages) throw new Error("The Python runtime could not be downloaded from " + cfg.base + " (no internet connection, or the address is blocked by a firewall).");
+    importScripts(cfg.base + "pyodide.js");
+    const watchdog = new Promise((_, rej) => setTimeout(() => rej(new Error("Loading the Python runtime timed out after 5 minutes. Check the connection and reload the page.")), 300000));
+    py = await Promise.race([loadPyodide({ indexURL: cfg.base }), watchdog]);
+    post({ type: "status", text: "Loading statistical libraries (first visit: ~40 MB, then cached)…" });
+    await Promise.race([py.loadPackage(["numpy", "pandas", "scipy", "statsmodels", "matplotlib", "lxml", "typing-extensions", "fonttools", "pillow"],
+      { messageCallback: () => {}, errorCallback: (e) => post({ type: "log", text: String(e) }) }), watchdog]);
+    post({ type: "status", text: "Installing the MLM engine…" });
+    // engine source files
+    for (const [path, text] of Object.entries(cfg.files)) {
+      const dir = path.substring(0, path.lastIndexOf("/"));
+      py.FS.mkdirTree(dir);
+      if (text.startsWith("b64:")) py.FS.writeFile(path, Uint8Array.from(atob(text.slice(4)), c => c.charCodeAt(0)));
+      else py.FS.writeFile(path, text);
+    }
+    // pure-Python wheels (python-docx, openpyxl, et-xmlfile, fpdf2, defusedxml): unpack into site-packages
+    py.FS.mkdirTree("/wheels");
+    for (const [name, b64] of Object.entries(cfg.wheels)) {
+      const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      py.FS.writeFile("/wheels/" + name, bin);
+    }
+    await py.runPythonAsync(`
+import os, sys, zipfile, site
+sp = [p for p in sys.path if p.endswith("site-packages")][0]
+for w in sorted(os.listdir("/wheels")):
+    with zipfile.ZipFile("/wheels/" + w) as z:
+        z.extractall(sp)
+sys.path.insert(0, "/app")
+import matplotlib
+matplotlib.use("Agg")
+import mlm_engine.web as web
+`);
+    web = py.pyimport("mlm_engine.web");
+    const info = JSON.parse(web.app_info());
+    readyResolve(info);
+    post({ type: "ready", info });
+  } catch (e) {
+    readyReject(e);
+    post({ type: "fatal", text: String(e && e.message ? e.message : e) });
+  }
+}
+
+function pyError(e) {
+  let s = String(e && e.message ? e.message : e);
+  const lines = s.trim().split("\n").filter(Boolean);
+  const last = lines[lines.length - 1] || s;
+  return { short: last.replace(/^[A-Za-z_.]*(Error|Exception): ?/, ""), full: s };
+}
+
+self.onmessage = async (ev) => {
+  const m = ev.data;
+  if (m.type === "init") { init(m); return; }
+  await ready.catch(() => {});
+  if (!web) { post({ id: m.id, ok: false, error: "The statistics engine is not available." }); return; }
+  try {
+    let result;
+    switch (m.fn) {
+      case "load": {
+        const path = "/tmp/upload_" + m.id;
+        py.FS.writeFile(path, new Uint8Array(m.bytes));
+        result = web.load_path(m.name, path, m.sheet || null, m.level || 1, m.key || null);
+        py.FS.unlink(path);
+        break;
+      }
+      case "run": {
+        const cb = (f, msg) => post({ type: "progress", f, msg });
+        result = web.run(m.spec, cb);
+        break;
+      }
+      case "outputs": {
+        const sizes = JSON.parse(web.write_outputs(m.title, m.author, m.affiliation, "/out"));
+        const files = {};
+        const transfer = [];
+        for (const k of Object.keys(sizes)) { const b = py.FS.readFile("/out/" + k); files[k] = b; transfer.push(b.buffer); }
+        post({ id: m.id, ok: true, result: files }, transfer);
+        return;
+      }
+      default: {
+        const fn = web[m.fn];
+        if (!fn) throw new Error("Unknown function " + m.fn);
+        result = fn(...(m.args || []).map(a => (a !== null && typeof a === "object") ? py.toPy(a) : a));
+      }
+    }
+    post({ id: m.id, ok: true, result });
+  } catch (e) {
+    const er = pyError(e);
+    post({ id: m.id, ok: false, error: er.short, detail: er.full });
+  }
+};
+
+</script>
+<script>
