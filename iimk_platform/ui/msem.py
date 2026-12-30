@@ -5,9 +5,9 @@ import streamlit as st
 
 from iimk_platform import sem_text
 from iimk_platform import msem_report
-from iimk_platform.examples import KONKAN_HYPOTHESES, KONKAN_ITEMS, konkan_msem_spec, sahya_msem_spec
+from iimk_platform.examples import KONKAN_HYPOTHESES, KONKAN_ITEMS, konkan_msem_spec
 from iimk_platform.lavaan_syntax import (IDENT, Factor, LevelSpec, MSEMSpec, SyntaxProblem, build_msem, check_identification,
-                                         defined_descriptions, fmt_num, is_name, validate_syntax)
+                                         defined_descriptions, fmt_num, is_name, measurement_spec, screen_spec, validate_syntax)
 from iimk_platform.rrunner import RJobError, run_r
 from iimk_platform.ui import ai_panel
 from iimk_platform.ui.common import fmt, need_data, need_r, numeric_cols, params_df, project, show_r_error, teach, teaching
@@ -93,16 +93,10 @@ def page():
     p = project()
     m = _state()
     cols = list(df.columns)
-    a, b, c, d, e5 = st.columns(5)
+    a, b, c, e5 = st.columns(4)
     cl = a.selectbox("Cluster identifier", cols, index=cols.index(p.cluster) if p.cluster in cols else 0)
     est = b.selectbox("Estimator", ["MLR", "ML"], help="lavaan supports ML and robust MLR for two-level models with continuous indicators.")
     miss = c.selectbox("Missing data", ["listwise", "fiml"])
-    need = set(["SE1", "SE2", "SE3", "SE4r", "CC1", "CC2", "CC3r", "CC4", "Target", "Coaching"])
-    if d.button("Load the Sahya teaching model", disabled=not need <= set(cols),
-                help="Needs the 'Sahya FinServ (MSEM-ready)' example data from Home."):
-        st.session_state.msem = _from_spec(sahya_msem_spec())
-        st.session_state.msem_ver = st.session_state.get("msem_ver", 0) + 1   # fresh widgets that show the loaded model
-        st.rerun()
     kneed = set(sum(KONKAN_ITEMS.values(), [])) | {"SL_c", "WL_c", "SLxWL", "Workload_Pressure"}
     if e5.button("Load the Konkan Fresh case model", disabled=not kneed <= set(cols),
                  help="Moderated two-level mediation (two mediators, one Level-2 moderator). Needs the 'Konkan Fresh (MSEM-ready)' example data from Home."):
@@ -114,7 +108,7 @@ def page():
         st.session_state.msem_ver = st.session_state.get("msem_ver", 0) + 1
         st.rerun()
     mc_reps = st.number_input("Monte Carlo draws for confidence intervals of indirect and conditional effects (0 = delta method only)",
-                              0, 100000, 20000, 5000, help="semTools::monteCarloCI with a fixed seed (20261230), so the intervals are reproducible.")
+                              0, 100000, 20000, 5000, help="Draws use a fixed seed (20261230) and are identical in the Studio and on the website, so the intervals are reproducible.")
     nums = [x for x in numeric_cols(df) if x != cl]
     tw, tb, tx = st.tabs(["Level 1 · within clusters", "Level 2 · between clusters", "Cross-level: equal loadings, contextual and indirect effects"])
     ver = st.session_state.get("msem_ver", 0)
@@ -227,6 +221,10 @@ def page():
     if st.button("Run the two-level SEM", type="primary", disabled=bool(probs)):
         used = sorted({t for t in re.findall(IDENT, model) if t in df.columns} | {cl})
         payload = dict(model=model, cluster=cl, estimator=est, missing=miss, mc_reps=int(mc_reps), mc_seed=20261230)
+        ms = measurement_spec(spec)
+        if ms is not None and model.strip() == build_msem(spec).strip():   # hand-edited syntax: no automatic measurement model
+            payload["measurement_model"] = build_msem(ms)
+        payload["screen"] = screen_spec(spec, list(df.columns))
         try:
             with st.spinner("Estimating the two-level model with lavaan (this can take a minute)…"):
                 r = run_r("msem", payload, df[used])
@@ -245,6 +243,12 @@ def page():
         (st.success if r["admissible"] else st.error)("Admissible solution." if r["admissible"] else "Not admissible: a variance is negative or a correlation exceeds 1. Resolve before interpreting.")
         for w in r.get("warnings", []):
             st.warning(w)
+        chk = sem_text.screening_checks(r)
+        if chk:
+            n_ok = sum(c["status"] == "ok" for c in chk)
+            st.markdown(f"**Data screening and assumption checks** — {n_ok} of {len(chk)} met")
+            icon = {"ok": "✅ met", "warn": "⚠️ check", "fail": "❌ not met"}
+            st.table(pd.DataFrame([{"Check": c["check"], "Result": c["result"], "Criterion": c["criterion"], "Status": icon[c["status"]]} for c in chk]))
         for s in sem_text.msem_text(r, rec.spec.get("defined_labels")):
             st.markdown("• " + s)
         mm = st.columns(5)
@@ -264,7 +268,7 @@ def page():
             st.markdown("**Contextual, indirect, conditional indirect effects and index of moderated mediation**")
             st.dataframe(pd.DataFrame(de)[[c for c in de[0] if not c.startswith("_")]], hide_index=True, width="stretch")
             if r.get("mc_ci"):
-                st.caption(f"Monte Carlo 95% CIs: {r['mc_ci']['reps']:,} draws, seed {r['mc_ci']['seed']} (semTools {r['mc_ci']['semtools_version']}). "
+                st.caption(f"Monte Carlo 95% CIs: {r['mc_ci']['reps']:,} draws, seed {r['mc_ci']['seed']}. "
                            "Delta-method CIs are shown for comparison; prefer the Monte Carlo interval for products of coefficients.")
         if r.get("icc"):
             st.markdown("**Intraclass correlations of the observed variables**")

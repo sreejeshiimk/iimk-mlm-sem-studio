@@ -1,6 +1,5 @@
 import streamlit as st
 
-from iimk_platform.examples import DATA, sahya_msem_data
 from iimk_platform.project import APP_VERSION, Project
 from iimk_platform.ui.common import project, r_caps, teach, versions
 
@@ -38,26 +37,8 @@ def page():
         st.subheader("Start")
         name = st.text_input("Project name", value=project().name)
         project().name = name
-        st.markdown("**Example datasets** (fictional, simulated for teaching):")
-        e1, e2, e3 = st.columns(3)
-        if e1.button("Classroom study", help="2,444 students in 100 classrooms; motivation, teaching style, performance"):
-            df = pd.read_excel(DATA / "classroom_teaching_style.xlsx")
-            p = project(); p.set_original(df, "Example: classroom_teaching_style.xlsx"); p.source_names = ["classroom_teaching_style.xlsx"]
-            p.cluster = "Classroom_ID"
-            st.success("Classroom example loaded. Continue on the Data page.")
-        if e2.button("Sahya FinServ (HLM)", help="1,878 RMs in 120 branches; RM survey merged with branch records"):
-            rm = pd.read_csv(DATA / "sahya_rm_survey.csv"); br = pd.read_csv(DATA / "sahya_branch_records.csv")
-            p = project(); p.set_original(rm, "Example: sahya_rm_survey.csv"); p.source_names = ["sahya_rm_survey.csv", "sahya_branch_records.csv"]
-            p.derive(rm.merge(br, on="Branch_ID", how="left", validate="many_to_one"), "merge", "Level-2 file sahya_branch_records.csv merged on Branch_ID (many-to-one)")
-            p.cluster = "Branch_ID"
-            st.success("Sahya example loaded (RM survey + branch records). Continue on the Data page.")
-        if e3.button("Sahya FinServ (MSEM-ready)", help="Same data with SE4/CC3 reverse-coded, Coaching dummy and Target = target/10"):
-            rm = pd.read_csv(DATA / "sahya_rm_survey.csv")
-            p = project(); p.set_original(rm, "Example: sahya_rm_survey.csv"); p.source_names = ["sahya_rm_survey.csv", "sahya_branch_records.csv"]
-            p.derive(sahya_msem_data(), "prepare (example)", "merge branch records; SE4r = 8 − SE4; CC3r = 6 − CC3; Coaching = 1 if Manager_Style = Coaching; Target = Target_Achievement / 10",
-                     "SE4r = 8 - SE4; CC3r = 6 - CC3; Coaching = [Manager_Style == 'Coaching']; Target = Target_Achievement/10")
-            p.cluster = "Branch_ID"
-            st.success("MSEM-ready Sahya data loaded. Go to Multilevel SEM and press 'Load the Sahya teaching model'.")
+        st.markdown("**Example case: Konkan Fresh** (fictional, simulated; 2,870 store associates in 150 supermarkets). "
+                    "Read the case on the website's Cases page.")
         k1, k2 = st.columns(2)
         if k1.button("Konkan Fresh (raw, merged)", help="2,870 associates in 150 stores; associate survey + supervisor ratings merged with store records. Prepare it yourself (case tasks)."):
             _konkan(ready=False)

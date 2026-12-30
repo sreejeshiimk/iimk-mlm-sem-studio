@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from iimk_platform import jobs
-from iimk_platform.examples import kerala_raw, kerala_schools_data, kerala_spec_latent, kerala_spec_observed
+from iimk_platform.examples import KONKAN_ITEMS, konkan_advanced_data, konkan_raw, konkan_spec_latent, konkan_spec_observed
 from iimk_platform.omx_spec import OmxSpec, check, complexity, equations, interpret, params_frame, r_script
 from iimk_platform.rrunner import RJobError, run_r
 from iimk_platform.ui import ai_panel
@@ -45,8 +45,8 @@ def _run(payload: dict, data: pd.DataFrame) -> dict:
 def page():
     st.title("Advanced multilevel models")
     st.caption("Three-level models · random slopes · cross-level moderation · latent factors with random intercepts — OpenMx (maximum likelihood)")
-    teach("Use this page when a model needs **three levels** (e.g. students in classrooms in schools), **random slopes** (an effect that "
-          "differs between classrooms), **cross-level moderation** (a classroom or school variable that changes that effect), or a "
+    teach("Use this page when a model needs **three levels** (e.g. associates in stores in regions), **random slopes** (an effect that "
+          "differs between stores), **cross-level moderation** (a store variable such as workload that changes that effect), or a "
           "**latent factor** measured by several items inside such a model. Observed predictors are conditioned on, as in lme4; for "
           "models without factors the page refits the model in lme4 and shows that both programs agree. For within/between "
           "decomposition of latent variables in two levels, use **Multilevel SEM**.")
@@ -57,17 +57,19 @@ def page():
     v = st.session_state.omx_ver
     have = p.data is not None
     c1, c2, c3 = st.columns(3)
-    if c1.button("Load Kerala Schools example (3 levels)", help="7,299 students, 300 classrooms, 64 schools (fictional, simulated)"):
-        p.set_original(kerala_raw(), "Example: kerala_schools_students.csv")
-        p.source_names = ["kerala_schools_students.csv"]
-        p.derive(kerala_schools_data(), "prepare (example)", "Hours_cwc = Study_Hours − classroom mean; Support_c, Resources_c = grand-mean centred at their own level",
-                 "Hours_cwc = Study_Hours - mean(Study_Hours | Class_ID); Support_c = Teacher_Support - mean over classrooms; Resources_c = School_Resources - mean over schools")
-        p.cluster = "Class_ID"
-        _load(kerala_spec_observed()); st.rerun()
-    if c2.button("Teaching model: random slope + cross-level moderation", disabled=not (have and "Hours_cwc" in p.data)):
-        _load(kerala_spec_observed()); st.rerun()
-    if c3.button("Teaching model: 3-level SEM with an engagement factor", disabled=not (have and "ENG1" in p.data and "Support_c" in p.data)):
-        _load(kerala_spec_latent()); st.rerun()
+    if c1.button("Load the Konkan Fresh example", help="2,870 associates in 150 stores (fictional, simulated), with scale means and their within-store parts"):
+        a_, s_ = konkan_raw()
+        p.set_original(a_, "Example: konkan_associates.csv")
+        p.source_names = ["konkan_associates.csv", "konkan_stores.csv"]
+        p.derive(konkan_advanced_data(), "prepare (example)",
+                 "merge store records; PS3r = 8 − PS3; SL_c, WL_c centred over stores; scale means SC_m, PS_m, COB_m; within-store parts SC_cwc, PS_cwc, COB_cwc",
+                 "PS3r = 8 - PS3; SL_c = Service_Leadership - mean over stores; WL_c = Workload_Pressure - mean over stores; X_m = mean(items); X_cwc = X_m - mean(X_m | Store_ID)")
+        p.cluster = "Store_ID"
+        _load(konkan_spec_observed()); st.rerun()
+    if c2.button("Random slope + cross-level moderation (Konkan)", disabled=not (have and "PS_cwc" in p.data)):
+        _load(konkan_spec_observed()); st.rerun()
+    if c3.button("Latent factor with a random intercept (Konkan)", disabled=not (have and "COB1" in p.data and "PS_cwc" in p.data)):
+        _load(konkan_spec_latent()); st.rerun()
     df = need_data()
     if df is None:
         return
@@ -75,9 +77,9 @@ def page():
     num = numeric_cols(df)
     st.subheader("1 · Levels")
     a, b = st.columns(2)
-    m["cluster2"] = a.selectbox("Level-2 identifier (e.g. classroom)", cols, index=cols.index(m["cluster2"]) if m["cluster2"] in cols else (cols.index(p.cluster) if p.cluster in cols else 0), key=f"o{v}_c2")
+    m["cluster2"] = a.selectbox("Level-2 identifier (e.g. store)", cols, index=cols.index(m["cluster2"]) if m["cluster2"] in cols else (cols.index(p.cluster) if p.cluster in cols else 0), key=f"o{v}_c2")
     opts3 = ["— two levels only —"] + [c for c in cols if c != m["cluster2"]]
-    sel3 = b.selectbox("Level-3 identifier (optional, e.g. school)", opts3, index=opts3.index(m["cluster3"]) if m["cluster3"] in opts3 else 0, key=f"o{v}_c3")
+    sel3 = b.selectbox("Level-3 identifier (optional, e.g. region)", opts3, index=opts3.index(m["cluster3"]) if m["cluster3"] in opts3 else 0, key=f"o{v}_c3")
     m["cluster3"] = "" if sel3.startswith("—") else sel3
     n2 = df[m["cluster2"]].nunique()
     info = f"{len(df):,} rows · {n2:,} Level-2 units"
