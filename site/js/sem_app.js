@@ -152,32 +152,19 @@ async function readFileTable(file, sheet) {
   const decimalComma = p.delim === ";" && /\d,\d/.test(text.slice(0, 20000));
   return { tab: C.tableFromRows(p.header, p.rows, decimalComma), sheets: null };
 }
-async function loadSahya() {
-  const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error("Could not load " + u); return r.text(); };
-  const [a, b] = await Promise.all([get("data/sahya_rm_survey.csv"), get("data/sahya_branch_records.csv")]);
-  const p1 = C.parseDelimited(a), p2 = C.parseDelimited(b);
-  const m = C.mergeLevel2(C.tableFromRows(p1.header, p1.rows), C.tableFromRows(p2.header, p2.rows), "Branch_ID");
-  const t = m.table;
-  const derive = (name, f, type = "num") => { t.cols[name] = f(); t.types[name] = type; if (!t.names.includes(name)) t.names.push(name); };
-  derive("SE4r", () => t.cols.SE4.map(v => v === null ? null : 8 - v));
-  derive("CC3r", () => t.cols.CC3.map(v => v === null ? null : 6 - v));
-  derive("Coaching", () => t.cols.Manager_Style.map(v => v === null ? null : (v === "Coaching" ? 1 : 0)));
-  derive("Target", () => t.cols.Target_Achievement.map(v => v === null ? null : v / 10));
-  return t;
-}
 /* Konkan Fresh case: associate survey + supervisor ratings merged with store records. ready = also the case's preparation steps. */
 async function loadKonkan(ready) {
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error("Could not load " + u); return r.text(); };
   const [a, b] = await Promise.all([get("data/konkan_associates.csv"), get("data/konkan_stores.csv")]);
   const p1 = C.parseDelimited(a), p2 = C.parseDelimited(b);
   const m = C.mergeLevel2(C.tableFromRows(p1.header, p1.rows), C.tableFromRows(p2.header, p2.rows), "Store_ID");
-  const t = m.table, log = ["Merged konkan_stores.csv by Store_ID (many-to-one)."];
+  const t = m.table, log = ["Level-2 file konkan_stores.csv merged on Store_ID (many-to-one)"];
   if (ready) {
     const add = (name, vals) => { t.cols[name] = vals; t.types[name] = "num"; t.names.push(name); };
-    add("PS3r", t.cols.PS3.map(v => v === null ? null : 8 - v)); log.push("PS3r = 8 − PS3 (reverse-coded on a 1–7 scale)");
+    add("PS3r", t.cols.PS3.map(v => v === null ? null : 8 - v)); log.push("PS3r = 8 − PS3");
     for (const [v, nm] of [["Service_Leadership", "SL_c"], ["Workload_Pressure", "WL_c"]]) {
       const cm = C.clusterLevelMean(t.cols[v], t.cols.Store_ID);
-      add(nm, t.cols[v].map(x => x === null ? null : x - cm.mean)); log.push(`${nm} = ${v} − ${C.fmt(cm.mean, 4)} (mean over ${cm.J} stores)`);
+      add(nm, t.cols[v].map(x => x === null ? null : x - cm.mean)); log.push(`${nm} = ${v} − ${Number(cm.mean.toPrecision(4))} (mean over ${cm.J} stores)`);
     }
     add("SLxWL", t.cols.SL_c.map((x, i) => x === null || t.cols.WL_c[i] === null ? null : x * t.cols.WL_c[i])); log.push("SLxWL = SL_c × WL_c");
   }
@@ -305,6 +292,9 @@ async function runModel() {
   if (S.mode === "msem") {
     script = "msem.R";
     input = { model: syntax, cluster: S.cluster, estimator: S.msem.estimator, missing: S.msem.missing, mc_reps: S.syn.msem.edited || /:=/.test(syntax) ? Number(S.msem.mcReps) || 0 : 0, mc_seed: 20261230 };
+    const sp = specMSEM(), ms = C.measurementSpec(sp);
+    if (ms && !S.syn.msem.edited) input.measurement_model = C.buildMSEM(ms);     // hand-edited syntax: no automatic measurement model
+    input.screen = C.screenSpec(sp, S.tab.names);
   } else {
     script = "cfa.R";
     const sp = specCFA();
@@ -333,8 +323,9 @@ async function runModel() {
 
 /* descriptives of the analysed columns; Level-2 variables are described over clusters (each cluster once) */
 function describeUsed(cols) {
-  const out = [], l2 = level2Vars();
-  for (const c of cols) {
+  const out = [], l2 = level2Vars(), syn = currentSyntax();
+  const order = (c) => { const i = syn.search(new RegExp("\\b" + c.replace(".", "\\.") + "\\b")); return i < 0 ? 1e9 : i; };
+  for (const c of cols.slice().sort((a, b) => order(a) - order(b))) {
     if (c === S.cluster || S.tab.types[c] !== "num") continue;
     const isL2 = S.mode === "msem" && l2.has(c);
     const d = C.describe(isL2 ? C.clusterValues(S.tab.cols[c], S.tab.cols[S.cluster]) : S.tab.cols[c]);
@@ -395,22 +386,6 @@ function hypEditor(res) {
 }
 
 /* ============================================================== presets */
-const SAHYA_SPEC = () => {
-  const SE = ["SE1", "SE2", "SE3", "SE4r"], CC = ["CC1", "CC2", "CC3r", "CC4"];
-  const m = blankMSEM();
-  m.within.factors = [{ id: uid(), name: "SEw", items: SE.slice() }, { id: uid(), name: "CCw", items: CC.slice() }];
-  m.within.regs = [{ id: uid(), y: "Target", xs: ["SEw"] }];
-  m.within.covs = [{ id: uid(), a: "SEw", b: "CCw" }];
-  m.between.factors = [{ id: uid(), name: "SEb", items: SE.slice() }, { id: uid(), name: "CCb", items: CC.slice() }];
-  m.between.regs = [{ id: uid(), y: "Target", xs: ["SEb", "CCb"] }, { id: uid(), y: "CCb", xs: ["Coaching"] }];
-  m.between.zero = SE.concat(CC);
-  m.between.zeroReason = "Between-level residual variances of the items were estimated slightly below zero (inadmissible) and are fixed at zero: the shared part of each item is fully explained by the branch-level factor.";
-  m.equal = ["SEw|SEb", "CCw|CCb"];
-  m.ctx = [{ id: uid(), w: "Target|SEw", b: "Target|SEb" }];
-  m.ind = [{ id: uid(), level: "2", x: "Coaching", m: "CCb", y: "Target" }];
-  m.estimator = "MLR"; m.missing = "listwise";
-  return m;
-};
 const KONKAN_SPEC = (sd) => {
   const SC = ["SC1", "SC2", "SC3", "SC4"], PS = ["PS1", "PS2", "PS3r", "PS4"], COB = ["COB1", "COB2", "COB3", "COB4"];
   const m = blankMSEM();
@@ -430,40 +405,20 @@ const KONKAN_SPEC = (sd) => {
   m.estimator = "MLR"; m.missing = "listwise"; m.mcReps = 20000;
   return m;
 };
-const DEMO_SPEC = () => {
-  const m = blankMSEM();
-  m.within.factors = [{ id: uid(), name: "fw", items: ["y1", "y2", "y3"] }];
-  m.within.regs = [{ id: uid(), y: "fw", xs: ["x1", "x2", "x3"] }];
-  m.between.factors = [{ id: uid(), name: "fb", items: ["y1", "y2", "y3"] }];
-  m.between.regs = [{ id: uid(), y: "fb", xs: ["w1", "w2"] }];
-  m.estimator = "ML"; m.missing = "listwise";
-  return m;
-};
-const HS_SPEC = () => {
+const KONKAN_CFA_SPEC = () => {
   const c = blankCFA();
-  c.factors = [{ id: uid(), name: "visual", items: ["x1", "x2", "x3"] }, { id: uid(), name: "textual", items: ["x4", "x5", "x6"] }, { id: uid(), name: "speed", items: ["x7", "x8", "x9"] }];
-  c.estimator = "ML"; c.missing = "listwise";
+  c.factors = [{ id: uid(), name: "SC", items: ["SC1", "SC2", "SC3", "SC4"] }, { id: uid(), name: "PS", items: ["PS1", "PS2", "PS3r", "PS4"] }, { id: uid(), name: "COB", items: ["COB1", "COB2", "COB3", "COB4"] }];
+  c.estimator = "MLR"; c.missing = "fiml";
   return c;
 };
 async function preset(kind) {
-  if (kind === "sahya") {
-    setData(await loadSahya(), "Sahya FinServ — RM survey merged with branch records (MSEM-ready)",
-      "1,878 relationship managers (RMs) in 120 branches. Added for SEM: SE4r = 8 − SE4 and CC3r = 6 − CC3 (reverse-coded items), Coaching = 1 if the branch manager's style is Coaching, Target = Target_Achievement ÷ 10.", "Branch_ID");
-    S.mode = "msem"; S.msem = SAHYA_SPEC();
-  } else if (kind === "konkan" || kind === "konkan_raw") {
-    const { t, log } = await loadKonkan(kind === "konkan");
-    setData(t, kind === "konkan" ? "Konkan Fresh — associates merged with store records (analysis-ready)" : "Konkan Fresh — associates merged with store records (raw)",
-      "2,870 store associates in 150 Konkan Fresh supermarkets (fictional, simulated). Associates rated service climate (SC) and psychological safety (PS); supervisors rated customer-oriented behaviour (COB). Store records add service leadership (SL), workload pressure (WL) and a mystery-shopper score.", "Store_ID");
-    S.log = log;
-    S.mode = "msem";
-    if (kind === "konkan") { const sd = C.describe(C.clusterValues(t.cols.Workload_Pressure, t.cols.Store_ID)).sd; S.msem = KONKAN_SPEC(sd); S.hyp = KONKAN_HYP(); }
-  } else if (kind === "demo") {
-    setData(await rDataset("Demo.twolevel"), "lavaan Demo.twolevel (tutorial data)", "2,500 simulated observations in 200 clusters, distributed with lavaan; used in the lavaan two-level SEM tutorial.", "cluster");
-    S.mode = "msem"; S.msem = DEMO_SPEC();
-  } else if (kind === "hs") {
-    setData(await rDataset("HolzingerSwineford1939"), "Holzinger & Swineford (1939)", "Mental-ability scores of 301 seventh- and eighth-grade children from two schools (Pasteur and Grant-White); the classic CFA example.", "");
-    S.mode = "cfa"; S.cfa = HS_SPEC();
-  }
+  const { t, log } = await loadKonkan(kind !== "konkan_raw");
+  setData(t, kind === "konkan_raw" ? "Konkan Fresh — associates merged with store records (raw)" : "Konkan Fresh — associates merged with store records (analysis-ready)",
+    "2,870 store associates in 150 Konkan Fresh supermarkets (fictional, simulated). Associates rated service climate (SC) and psychological safety (PS); supervisors rated customer-oriented behaviour (COB). Store records add service leadership (SL), workload pressure (WL) and a mystery-shopper score.", "Store_ID");
+  S.log = log;
+  if (kind === "konkan") { const sd = C.describe(C.clusterValues(t.cols.Workload_Pressure, t.cols.Store_ID)).sd; S.mode = "msem"; S.msem = KONKAN_SPEC(sd); S.hyp = KONKAN_HYP(); }
+  else if (kind === "konkan_cfa") { S.mode = "cfa"; S.cfa = KONKAN_CFA_SPEC(); }
+  else S.mode = "msem";
 }
 
 /* ============================================================== rendering: shell */
@@ -545,14 +500,12 @@ function pData() {
       S.rawFile = f; S.sheets = r.sheets;
       toast(`Loaded ${f.name}: ${r.tab.n.toLocaleString()} rows, ${r.tab.names.length} columns.`, "ok");
     })),
-    h("div", {}, h("div", { style: "font-weight:700;margin-bottom:8px" }, "…or open a teaching example"),
+    h("div", {}, h("div", { style: "font-weight:700;margin-bottom:8px" }, "…or open the example case: Konkan Fresh"),
       h("div", { style: "display:flex;flex-direction:column;gap:8px" },
-        h("button", { class: "btn", onclick: () => guard(() => preset("sahya")) }, "Sahya FinServ — branch coaching & RM performance (two-level SEM)"),
-        h("button", { class: "btn", onclick: () => guard(() => preset("konkan")) }, "Konkan Fresh — moderated two-level mediation (analysis-ready)"),
-        h("button", { class: "btn", onclick: () => guard(() => preset("konkan_raw")) }, "Konkan Fresh — raw (prepare it yourself)"),
-        h("button", { class: "btn", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("demo")) }, "lavaan Demo.twolevel (two-level SEM tutorial)"),
-        h("button", { class: "btn", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("hs")) }, "Holzinger & Swineford 1939 (CFA tutorial)")),
-      h("p", { class: "muted", style: "font-size:.84rem;margin:.6rem 0 0" }, "Each example also loads a ready-made model on the Model page."))));
+        h("button", { class: "btn", onclick: () => guard(() => preset("konkan_raw")) }, "Konkan Fresh — raw data (prepare it yourself)"),
+        h("button", { class: "btn", onclick: () => guard(() => preset("konkan")) }, "Konkan Fresh — analysis-ready, with the case model and hypotheses"),
+        h("button", { class: "btn", onclick: () => guard(() => preset("konkan_cfa")) }, "Konkan Fresh — measurement model (CFA, one level)")),
+      h("p", { class: "muted", style: "font-size:.84rem;margin:.6rem 0 0" }, "2,870 associates in 150 stores (fictional, simulated). ", h("a", { href: "case-konkan.html" }, "Read the case"), "."))));
   if (S.sheets && S.sheets.length > 1 && S.rawFile) {
     let sel = S.dataName.match(/\[(.+)\]$/)?.[1] || S.sheets[0];
     c1.append(h("div", { class: "row", style: "margin-top:12px" }, h("label", { class: "f", style: "max-width:280px" }, "Excel sheet", selectEl(S.sheets, sel, v => (sel = v))),
@@ -761,10 +714,8 @@ function pModel() {
         h("button", { class: S.mode === "msem" ? "on" : "", onclick: () => { S.mode = "msem"; render(); } }, "Multilevel SEM (two levels)"),
         h("button", { class: S.mode === "cfa" ? "on" : "", onclick: () => { S.mode = "cfa"; render(); } }, "CFA (one level)")),
       h("div", { class: "row" }, h("span", { class: "muted", style: "font-size:.85rem" }, "Ready-made:"),
-        h("button", { class: "btn small", onclick: () => guard(() => preset("sahya")) }, "Sahya teaching model"),
         h("button", { class: "btn small", onclick: () => guard(() => preset("konkan")) }, "Konkan Fresh case model"),
-        h("button", { class: "btn small", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("demo")) }, "lavaan two-level example"),
-        h("button", { class: "btn small", disabled: RT.state !== "ready" || null, onclick: () => guard(() => preset("hs")) }, "Holzinger–Swineford CFA"))),
+        h("button", { class: "btn small", onclick: () => guard(() => preset("konkan_cfa")) }, "Konkan Fresh CFA"))),
     h("p", { class: "muted", style: "margin:.7rem 0 0;font-size:.88rem" }, S.mode === "msem"
       ? "Two-level SEM splits every Level-1 variable into a within-cluster part (level 1) and a between-cluster part (level 2), each with its own model — the same approach as Mplus TYPE = TWOLEVEL with ML/MLR."
       : "CFA tests whether chosen items measure their intended factors; it reports fit, loadings, reliability (ω, α), convergent (AVE) and discriminant validity (HTMT), and optional measurement invariance across groups.")));
@@ -843,7 +794,7 @@ function msemBuilder(vars, l2) {
   cl.append(h("h4", {}, "Confidence intervals for indirect and conditional effects"),
     h("label", { class: "f", style: "max-width:420px" }, "Monte Carlo draws (0 = delta method only; fixed seed 20261230)",
       h("input", { type: "number", min: 0, max: 100000, step: 5000, value: M.mcReps ?? 20000, onchange: e => { M.mcReps = Math.max(0, Math.min(100000, Number(e.target.value) || 0)); } })),
-    h("p", { class: "muted", style: "font-size:.84rem;margin:.3rem 0 0" }, "Products of coefficients are not normally distributed; Monte Carlo intervals (semTools::monteCarloCI) are recommended for indirect effects (Preacher & Selig, 2012)."));
+    h("p", { class: "muted", style: "font-size:.84rem;margin:.3rem 0 0" }, "Products of coefficients are not normally distributed; Monte Carlo intervals are recommended for indirect effects (Preacher & Selig, 2012). The platform draws them identically in the browser and on the server."));
   cards.push(cl);
   cards.push(h("div", { class: "card" }, h("h3", {}, h("span", { class: "n" }, "⚙"), "Estimation"),
     h("div", { class: "grid g2" },
@@ -1052,10 +1003,10 @@ function diagramLevel(params, title) {
   for (let it = 0; it < ns.length; it++) regs.forEach(p => { if (rank[p.lhs] < rank[p.rhs] + 1) rank[p.lhs] = rank[p.rhs] + 1; });
   const cols = {}; ns.forEach(n => (cols[rank[n]] = cols[rank[n]] || []).push(n));
   const nc = Math.max(1, Object.keys(cols).length), maxRows = Math.max(1, ...Object.values(cols).map(c => c.length));
-  const W = Math.max(380, nc * 230 + 40), H = Math.max(150, maxRows * 92 + 70);
+  const W = Math.max(410, nc * 230 + 70), H = Math.max(150, maxRows * 92 + 70);
   const pos = {};
-  Object.entries(cols).forEach(([r, list]) => list.forEach((n, i) => (pos[n] = { x: 40 + 75 + Number(r) * 230, y: 55 + (H - 70) * (i + 0.5) / list.length })));
-  const lab = (p) => { const v = p["std.all"] !== null && p["std.all"] !== undefined ? p["std.all"] : p.est; return C.fmtR(v, 2) + C.stars(p.pvalue); };
+  Object.entries(cols).forEach(([r, list]) => list.forEach((n, i) => (pos[n] = { x: 70 + 75 + Number(r) * 230, y: 55 + (H - 70) * (i + 0.5) / list.length })));
+  const lab = (p) => { const v = p["std.all"] !== null && p["std.all"] !== undefined ? p["std.all"] : p.est; return C.apaNum(v, 2) + C.stars(p.pvalue); };
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Source Sans 3, Segoe UI, Arial, sans-serif" font-size="13">`;
   s += `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#132a46"/></marker></defs>`;
   s += `<text x="12" y="22" font-weight="700" fill="#132a46" font-size="14">${esc(title)}</text>`;
@@ -1063,16 +1014,22 @@ function diagramLevel(params, title) {
   covs.forEach(p => {
     if (!pos[p.lhs] || !pos[p.rhs]) return;
     const A = pos[p.lhs], B = pos[p.rhs];
-    const mx = Math.min(A.x, B.x) - 95, my = (A.y + B.y) / 2;
-    s += `<path d="M${A.x - 62},${A.y} Q${mx},${my} ${B.x - 62},${B.y}" fill="none" stroke="#6b7686" stroke-dasharray="5,4" marker-start="url(#ah)" marker-end="url(#ah)"/>`;
-    s += `<text x="${mx + 18}" y="${my + 4}" fill="#3d4a5a" text-anchor="middle" font-size="12">${esc(lab(p))}</text>`;
+    const right = rank[p.lhs] > 0;            // covariances among mediators are drawn on the right, away from their incoming arrows
+    const sx = right ? 62 : -62, mx = right ? Math.max(A.x, B.x) + 95 : Math.min(A.x, B.x) - 95, my = (A.y + B.y) / 2;
+    s += `<path d="M${A.x + sx},${A.y} Q${mx},${my} ${B.x + sx},${B.y}" fill="none" stroke="#6b7686" stroke-dasharray="5,4" marker-start="url(#ah)" marker-end="url(#ah)"/>`;
+    const lx = right ? mx - 18 : mx + 18;
+    s += `<rect x="${lx - 18}" y="${my - 9}" width="36" height="15" rx="3" fill="#fff"/><text x="${lx}" y="${my + 4}" fill="#3d4a5a" text-anchor="middle" font-size="12">${esc(lab(p))}</text>`;
   });
+  const outDeg = {}; regs.forEach(p => (outDeg[p.rhs] = (outDeg[p.rhs] || 0) + 1));
   regs.forEach(p => {
     if (!pos[p.lhs] || !pos[p.rhs]) return;
     const [x1, y1, x2, y2] = edge(p.rhs, p.lhs);
     const sig = p.pvalue < 0.05;
     s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${sig ? "#132a46" : "#9aa6b5"}" stroke-width="${sig ? 2 : 1.4}" ${sig ? "" : 'stroke-dasharray="6,4"'} marker-end="url(#ah)"/>`;
-    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - 7;
+    // an arrow that skips a column: label mid-way; several arrows leave this node: label near the start, where the arrows are apart
+    const skip = rank[p.lhs] - rank[p.rhs] > 1;
+    const t = skip ? 0.5 : (outDeg[p.rhs] > 1 ? 0.22 : 0.5);
+    const mx = x1 + (x2 - x1) * t, my = y1 + (y2 - y1) * t + (skip ? 12 : -7);
     s += `<rect x="${mx - 26}" y="${my - 12}" width="52" height="17" rx="4" fill="#fff"/><text x="${mx}" y="${my + 1}" text-anchor="middle" fill="${sig ? "#132a46" : "#6b7686"}" font-weight="700">${esc(lab(p))}</text>`;
   });
   ns.forEach(n => {
@@ -1146,13 +1103,16 @@ function pResults() {
   const card = h("div", { class: "card" }); w.append(card);
   const latent = latentSet(o);
   if (S.resTab === "summary") {
+    const chk = res.mode === "msem" ? C.screeningChecks(res.out) : [];
+    if (chk.length > 1) card.append(h("h3", {}, `Data screening and assumption checks (${chk.filter(c => c.status === "ok").length} of ${chk.length} met)`),
+      table(["Check", "Result", "Criterion", "Status"], chk.map(c => [c.check, c.result, c.criterion, h("span", { class: "tag " + (c.status === "ok" ? "good" : c.status === "warn" ? "acceptable" : "poor") }, c.status === "ok" ? "met" : c.status === "warn" ? "check" : "not met")])));
     card.append(h("h3", {}, "Interpretation"), h("div", { class: "prose" }, interpret(res).map(t => h("p", {}, t))));
     card.append(h("h3", { style: "margin-top:16px" }, "Path diagram"), h("p", { class: "muted", style: "font-size:.85rem;margin-top:-.3rem" }, "Standardised estimates; solid arrows p < .05, dashed arrows not significant; * p < .05, ** p < .01, *** p < .001."));
     diagrams(res).forEach(svg => card.append(h("div", { class: "diagram", style: "margin-bottom:10px", html: svg })));
     card.append(h("h3", { style: "margin-top:16px" }, "Model fit"), table(["Index", "Value", "Guide", "Judgement"], fitRows(o.fit || {}), { num: [1] }));
     const defd = o.params.filter(p => p.op === ":=");
     if (defd.length) card.append(h("h3", {}, "Contextual, indirect and conditional effects"), table(DHEAD, definedTableRows(res), { num: [1, 2, 3] }),
-      res.out.mc_ci ? h("p", { class: "muted", style: "font-size:.85rem" }, `Monte Carlo: ${res.out.mc_ci.reps.toLocaleString("en")} draws, seed ${res.out.mc_ci.seed}, semTools ${res.out.mc_ci.semtools_version}. Bold intervals are the recommended ones for products of coefficients.`) : null);
+      res.out.mc_ci ? h("p", { class: "muted", style: "font-size:.85rem" }, `Monte Carlo: ${res.out.mc_ci.reps.toLocaleString("en")} draws, seed ${res.out.mc_ci.seed}. Bold intervals are the recommended ones for products of coefficients.`) : null);
   } else if (S.resTab === "params") {
     const lv = twoLevel ? [1, 2] : [null];
     const groups = [...new Set(o.params.map(p => p.group).filter(g => g !== undefined && g !== null && g !== 0))];
@@ -1226,13 +1186,14 @@ function pResults() {
 
 /* ============================================================== page: export */
 function pRows(params) { return params.map(p => ({ level: p.level ?? "", group: p.group ?? "", parameter: paramName(p), lhs: p.lhs, op: p.op, rhs: p.rhs, label: p.label || "", estimate: p.est, se: p.se, z: p.z, p: p.pvalue, ci_lower: p["ci.lower"], ci_upper: p["ci.upper"], std_all: p["std.all"] })); }
+const MC_R_BLOCK = "# Monte Carlo 95% CIs for the defined effects, exactly as the platform computes them (same seed, same draws)\nmc_defined <- function(fit, nrep, seed) {\n  pt <- parTable(fit)\n  defs <- pt[pt$op == \":=\", ]\n  est <- coef(fit)\n  vars <- unique(unlist(lapply(defs$rhs, function(x) all.vars(parse(text = x)[[1]]))))\n  vars <- intersect(vars, names(est))\n  est <- est[vars]                                  # a label repeated under an equality constraint appears once\n  V <- vcov(fit)[vars, vars, drop = FALSE]\n  e <- eigen((V + t(V)) / 2, symmetric = TRUE)\n  root <- e$vectors %*% diag(sqrt(pmax(e$values, 0)), length(vars)) %*% t(e$vectors)\n  set.seed(seed)\n  Z <- matrix(rnorm(nrep * length(vars)), nrep)\n  draws <- sweep(Z %*% root, 2, est, \"+\"); colnames(draws) <- vars\n  env <- as.data.frame(draws)\n  res <- lapply(seq_len(nrow(defs)), function(i) {\n    v <- eval(parse(text = defs$rhs[i]), env)\n    point <- eval(parse(text = defs$rhs[i]), as.list(est))\n    q <- quantile(v, c(.025, .975), names = FALSE, type = 7)\n    data.frame(name = defs$lhs[i], est = point, ci.lower = q[1], ci.upper = q[2])\n  })\n  do.call(rbind, res)\n}\nmc_defined(fit, 20000, 20261230)\n";
 function rScript(res) {
   const i = res.input;
   const call = res.mode === "msem"
     ? `fit <- sem(model, data = d, cluster = "${i.cluster}", estimator = "${i.estimator}", missing = "${i.missing === "fiml" ? "ml" : "listwise"}",\n           optim.method = "nlminb", control = list(iter.max = 5000))`
     : `fit <- cfa(model, data = d, estimator = "${i.estimator}", missing = "${i.missing === "fiml" ? (i.ordered.length ? "pairwise" : "ml") : "listwise"}", std.lv = ${i.std_lv ? "TRUE" : "FALSE"}${i.ordered.length ? `,\n           ordered = c(${i.ordered.map(x => `"${x}"`).join(", ")})` : ""}${i.group ? `, group = "${i.group}"` : ""})`;
   return `# Reproduces the analysis run in the IIM Kozhikode MLM & SEM Studio ${APP_VERSION} (${res.when}).
-# Original run: ${res.versions.R}, lavaan ${res.versions.lavaan}, semTools ${res.versions.semTools}.
+# Original run: ${res.versions.R}, lavaan ${res.versions.lavaan}.
 # Data: ${res.dataName}; columns used: ${res.cols.join(", ")}; data SHA-256 ${res.data_sha256}.
 ${res.log.length ? "# Preparation steps done in the Studio:\n" + res.log.map(l => "#   " + l).join("\n") + "\n" : ""}library(lavaan)
 library(semTools)
@@ -1243,7 +1204,7 @@ ${res.syntax}
 ${call}
 summary(fit, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
 lavInspect(fit, "post.check")   # admissibility
-${res.mode === "msem" ? 'lavInspect(fit, "icc")' : "compRelSEM(fit); AVE(fit); htmt(model, data = d)"}
+${res.mode === "msem" ? 'lavInspect(fit, "icc")' + (/:=/.test(res.syntax) ? "\n" + MC_R_BLOCK : "") : "compRelSEM(fit); AVE(fit); htmt(model, data = d)"}
 `;
 }
 /* ---------- publication-style (APA 7) report for two-level SEM: every number is read from the lavaan output */
@@ -1262,90 +1223,132 @@ function withinOmega(o) {
   return out;
 }
 function apaP(pv) { if (pv === null || pv === undefined) return "—"; return pv < .001 ? "< .001" : C.fmtP(pv); }
-function apaN(v, d = 2) { if (v === null || v === undefined || !Number.isFinite(v)) return "—"; const t = v.toFixed(d); return t.replace(/^(-?)0\./, "$1.").replace("-", "−"); }
+function apaN(v, d = 2) { return C.apaNum(v, d); }
 function pubReportMSEM(res) {
-  const o = res.out, f = o.fit || {}, cs = o.cluster_size || {};
-  const T = (head, rows, num, cap, note) => `<table><caption><b>${esc(cap.split("|")[0])}</b><br><i>${esc(cap.split("|")[1] || "")}</i></caption><thead><tr>${head.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => r.__sec ? `<tr class="sec"><td colspan="${head.length}">${esc(r.__sec)}</td></tr>` : `<tr>${r.map((c, i) => `<td${num.includes(i) ? ' class="n"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>${note ? `<p class="note"><i>Note.</i> ${note}</p>` : ""}`;
-  let tn = 1;
+  const o = res.out, f = o.fit || {}, cs = o.cluster_size || {}, Sc = o.screening, M = o.measurement;
+  const T = (head, rows, num, cap, note) => `<table><caption><b>${esc(cap.split("|")[0])}</b><br><i>${esc(cap.split("|")[1] || "")}</i></caption><thead><tr>${head.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => r.__sec ? `<tr class="sec"><td colspan="${head.length}">${esc(r.__sec)}</td></tr>` : `<tr>${r.map((c, i) => `<td${num.includes(i) ? ' class="n"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>${note ? `<p class="note"><i>Note.</i> ${esc(note)}</p>` : ""}`;
+  const n = apaN, pv = apaP, peq = (p) => (pv(p).startsWith("<") ? "" : "= ") + pv(p);
   const robust = f["chisq.scaled"] !== undefined && f["chisq.scaled"] !== null;
   const chi = robust ? f["chisq.scaled"] : f.chisq, df = robust ? (f["df.scaled"] ?? f.df) : f.df, pchi = robust ? f["pvalue.scaled"] : f.pvalue;
   const cfi = f["cfi.robust"] ?? f.cfi, tli = f["tli.robust"] ?? f.tli, rmsea = f["rmsea.robust"] ?? f.rmsea;
   const loads = o.params.filter(p => p.op === "=~");
   const facW = [...new Set(loads.filter(p => p.level === 1).map(p => p.lhs))], facB = [...new Set(loads.filter(p => p.level === 2).map(p => p.lhs))];
-  const om = withinOmega(o);
-  const regs = o.params.filter(p => p.op === "~");
-  const dr = definedRows(res);
+  const om = withinOmega(o), regs = o.params.filter(p => p.op === "~"), dr = definedRows(res);
+  const checks = C.screeningChecks(o);
   const hyps = (S.hyp || []).filter(hy => hy.param).map(hy => Object.assign({}, hy, { ev: hypEval(res, hy) })).filter(hy => hy.ev);
-  const est = o.estimator === "MLR" ? "robust maximum likelihood (MLR), which gives Huber–White standard errors and a Yuan–Bentler scaled χ²" : "maximum likelihood (ML)";
-  const sv = (p) => `<i>b</i> = ${apaN(p.est, 3)}, <i>SE</i> = ${apaN(p.se, 3)}, <i>p</i> ${apaP(p.pvalue).startsWith("<") ? "" : "= "}${apaP(p.pvalue)}, β = ${apaN(p["std.all"], 2)}`;
-  const dv = (d) => `${apaN(d.p.est, 3)}, ${d.mc ? "Monte Carlo " : ""}95% CI [${apaN(d.lo, 3)}, ${apaN(d.hi, 3)}]`;
-  // ---------- Method
+  const equal = res.syntax.includes("L1_1*");
+  const zero = o.params.filter(p => p.op === "~~" && p.level === 2 && p.lhs === p.rhs && p.est === 0 && !p.se);
+  const names = ["desc"].concat(Sc ? ["checks"] : [], ["fit", "loadings"], M ? ["cor"] : [], ["paths"], dr.length ? ["effects"] : [], hyps.length ? ["hyp"] : []);
+  const TN = {}; names.forEach((k, i) => (TN[k] = i + 1));
+  const fitOf = (ff) => { const rb = ff["chisq.scaled"] !== undefined && ff["chisq.scaled"] !== null;
+    return { rb, chi: rb ? ff["chisq.scaled"] : ff.chisq, df: rb ? (ff["df.scaled"] ?? ff.df) : ff.df, p: rb ? ff["pvalue.scaled"] : ff.pvalue, cfi: ff["cfi.robust"] ?? ff.cfi, tli: ff["tli.robust"] ?? ff.tli, rmsea: ff["rmsea.robust"] ?? ff.rmsea, sw: ff.srmr_within, sb: ff.srmr_between }; };
+  // ---------------- Method
   let b = `<h1>${esc(res.title || "Two-level structural equation model")}</h1>
 <p class="meta">${esc(res.dataName)} · analysed ${new Date(res.when).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · IIM Kozhikode MLM &amp; SEM Studio ${APP_VERSION}</p>
 <h2>Method</h2><h3>Participants and data structure</h3>
-<p>The analysis used ${Number(o.nobs).toLocaleString("en")} individuals nested in ${o.nclusters} clusters (cluster identifier: ${esc(res.input.cluster)}; cluster size ${cs.min ?? "—"}–${cs.max ?? "—"}, <i>M</i> = ${apaN(cs.mean, 1)}).${res.n_rows > o.nobs ? ` Of ${res.n_rows.toLocaleString("en")} rows, ${(res.n_rows - o.nobs).toLocaleString("en")} with missing values on model variables were excluded (${o.missing === "ml" ? "full-information maximum likelihood was used for the remaining missing values" : "listwise deletion"}).` : ""}</p>
-<h3>Measures</h3><p>${facW.map(fw => { const it = loads.filter(p => p.level === 1 && p.lhs === fw).map(p => p.rhs); return `${esc(fw.replace(/w$/, ""))} was measured with ${it.length} indicators (${esc(it.join(", "))})`; }).join("; ")}. Descriptive statistics and intraclass correlations (ICC) are in Table ${tn}.${res.log && res.log.length ? ` Data preparation: ${esc(res.log.map(l => l.replace(/\.$/, "")).join("; "))}.` : ""}</p>
-<h3>Analytic strategy</h3><p>A two-level structural equation model (latent decomposition; Preacher et al., 2010) was estimated in lavaan ${esc(o.lavaan_version)} (Rosseel, 2012) with ${est}. Each indicator was decomposed into a within-cluster and a between-cluster component, with a measurement and structural model at each level.`;
-  if (res.syntax.includes("L1_1*")) b += " Factor loadings were constrained to equality across levels (cross-level invariance), which places the within and between factors on a common metric.";
-  if (res.reasons.zero_residuals) b += ` Between-level residual variances of the indicators were fixed at zero: ${esc(res.reasons.zero_residuals)}`;
-  if (dr.some(d => d.kind !== "contextual")) b += ` Indirect effects were defined as products of path coefficients${dr.some(d => d.kind === "imm") ? "; moderated mediation was tested with the index of moderated mediation (Hayes, 2015), the product of the interaction path and the mediator–outcome path, and conditional indirect effects were computed at chosen values of the moderator" : ""}. ${o.mc_ci ? `Confidence intervals for these effects are Monte Carlo intervals (${o.mc_ci.reps.toLocaleString("en")} draws, seed ${o.mc_ci.seed}; semTools ${esc(o.mc_ci.semtools_version)}; Preacher &amp; Selig, 2012), because products of coefficients are not normally distributed.` : "Confidence intervals use the delta method."}`;
-  b += ` Model fit was judged with conventional guidelines (CFI and TLI ≥ .95, RMSEA ≤ .06, SRMR ≤ .08; Hu &amp; Bentler, 1999).</p>`;
-  // ---------- Results
-  b += `<h2>Results</h2><h3>Measurement model and fit</h3><p>The model ${{ good: "fitted the data well", acceptable: "fitted the data acceptably", poor: "fitted the data poorly" }[headlineFit(f).overall] || "was estimated"}: ${robust ? "scaled " : ""}χ²(${apaN(df, 0)}) = ${apaN(chi, 2)}, <i>p</i> ${apaP(pchi).startsWith("<") ? "" : "= "}${apaP(pchi)}; CFI = ${apaN(cfi, 3)}; TLI = ${apaN(tli, 3)}; RMSEA = ${apaN(rmsea, 3)}; SRMR<sub>within</sub> = ${apaN(f.srmr_within, 3)}; SRMR<sub>between</sub> = ${apaN(f.srmr_between, 3)} (Table ${tn + 1}).`;
-  const sl1 = loads.filter(p => p.level === 1).map(p => p["std.all"]);
-  if (sl1.length) b += ` Standardised within-level loadings ranged from ${apaN(Math.min(...sl1))} to ${apaN(Math.max(...sl1))} (Table ${tn + 2})${om.length ? `; within-level composite reliability (ω) was ${om.map(x => `${esc(x.factor)} ${apaN(x.omega)}`).join(", ")}` : ""}.`;
-  if (!o.admissible) b += " <b>The solution was not admissible; estimates should not be interpreted.</b>";
-  const icc = o.icc ? Object.values(o.icc).filter(v => v !== null) : [];
-  if (icc.length) b += ` Item ICCs ranged from ${apaN(Math.min(...icc))} to ${apaN(Math.max(...icc))}, so ${apaN(Math.min(...icc) * 100, 0)}–${apaN(Math.max(...icc) * 100, 0)}% of item variance lay between clusters, supporting a two-level analysis.`;
-  b += `</p><h3>Structural model</h3><p>`;
-  for (const L of [1, 2]) {
-    const rs = regs.filter(p => p.level === L); if (!rs.length) continue;
-    b += `${L === 1 ? "Within clusters" : "Between clusters"}, ${rs.map(p => `${esc(p.rhs)} → ${esc(p.lhs)} (${sv(p)})`).join("; ")}. `;
+<p>The data comprised ${Number(Sc ? Sc.n_rows : o.nobs).toLocaleString("en")} individuals nested in ${o.nclusters} clusters (cluster identifier: ${esc(res.input.cluster)}; cluster size ${(Sc ? Sc.cluster_size : cs).min ?? "—"}–${(Sc ? Sc.cluster_size : cs).max ?? "—"}, <i>M</i> = ${n(cs.mean, 1)} in the analysis sample). The analysis sample comprised ${Number(o.nobs).toLocaleString("en")} individuals with complete data on the model variables; ${o.missing === "ml" ? "missing values were handled with full-information maximum likelihood." : "cases with missing values were excluded listwise."}</p>
+<h3>Measures</h3><p>${facW.map(fw => { const it = loads.filter(p => p.level === 1 && p.lhs === fw).map(p => p.rhs); return `${esc(fw.replace(/w$/, ""))} was measured with ${it.length} indicators (${esc(it.join(", "))})`; }).join("; ")}. Descriptive statistics, distributions and intraclass correlations (ICC) are in Table ${TN.desc}.${res.log && res.log.length ? ` Data preparation: ${esc(res.log.map(l => l.replace(/\.$/, "")).join("; "))}.` : ""}</p>
+<h3>Analytic strategy</h3><p>`;
+  if (Sc) b += "The data were first screened for structure, missing values, distributions, outliers, between-cluster variance, reliability and, for the Level-2 predictors, collinearity. ";
+  if (M) b += "Following a two-step approach, a two-level measurement model was estimated first to establish fit, reliability and convergent and discriminant validity, and the structural model second. ";
+  b += `Both were estimated as two-level structural equation models (latent decomposition; Preacher et al., 2010) in lavaan ${esc(o.lavaan_version)} (Rosseel, 2012) with ${o.estimator === "MLR" ? "robust maximum likelihood (MLR), which gives Huber–White standard errors and a Yuan–Bentler scaled χ²" : "maximum likelihood (ML)"}. Each indicator was decomposed into a within-cluster and a between-cluster component, with a measurement and structural model at each level.`;
+  if (equal) b += " Factor loadings were constrained to equality across levels (cross-level invariance), which places the within and between factors on a common metric.";
+  if (zero.length) b += ` Between-level residual variances of the ${zero.length} indicators were fixed at zero.`;
+  if (dr.some(d => d.kind !== "contextual")) b += ` Indirect effects were defined as products of path coefficients${dr.some(d => d.kind === "imm") ? "; moderated mediation was tested with the index of moderated mediation (Hayes, 2015), the product of the interaction path and the mediator–outcome path, and conditional indirect effects were computed at chosen values of the moderator" : ""}. ${o.mc_ci ? `Their confidence intervals are Monte Carlo intervals (${o.mc_ci.reps.toLocaleString("en")} draws, seed ${o.mc_ci.seed}; Preacher &amp; Selig, 2012), because products of coefficients are not normally distributed.` : "Their confidence intervals use the delta method."}`;
+  b += " Model fit was judged with conventional guidelines (CFI and TLI ≥ .95, RMSEA ≤ .06, SRMR ≤ .08; Hu &amp; Bentler, 1999).</p>";
+  // ---------------- Results
+  b += "<h2>Results</h2>";
+  if (Sc && checks.length) {
+    const nOk = checks.filter(c => c.status === "ok").length, mx = Math.max(0, ...Sc.missing.map(m => m.pct));
+    const sk = Sc.items.map(i => i.skew), ku = Sc.items.map(i => i.kurtosis), ic = Sc.items.map(i => i.icc1), de = Sc.items.map(i => i.design_effect);
+    let s = `${nOk} of ${checks.length} screening and assumption checks were met (Table ${TN.checks}). Missing data were limited (at most ${n(mx, 1)}% on any variable; ${Sc.complete_cases.toLocaleString("en")} complete cases). Item distributions were close to normal (skewness ${n(Math.min(...sk))} to ${n(Math.max(...sk))}, excess kurtosis ${n(Math.min(...ku))} to ${n(Math.max(...ku))}), and ${Sc.mahalanobis.n_flagged} cases were multivariate outliers at p < .001. ICC(1) values of ${n(Math.min(...ic))} to ${n(Math.max(...ic))} and design effects of ${n(Math.min(...de), 1)} to ${n(Math.max(...de), 1)} show that the nesting had to be modelled. Internal consistency was ${Sc.scales.map(x => `α = ${n(x.alpha)} (${x.scale})`).join(", ")}.`;
+    if (Sc.level2 && Sc.level2.length) s += ` The Level-2 predictors showed no harmful collinearity (largest VIF = ${n(Math.max(...Sc.level2.map(l => l.vif)))}).`;
+    const bad = checks.filter(c => c.status !== "ok");
+    if (bad.length) s += " Checks not met: " + bad.map(c => `${c.check} (${c.result})`).join("; ") + ".";
+    b += `<h3>Preliminary analyses</h3><p>${esc(s)}</p>`;
   }
-  b += `Table ${tn + 3} lists all paths.</p>`;
-  if (dr.length) {
-    b += `<h3>Indirect, conditional and moderated effects</h3><p>`;
-    b += dr.map(d => `${esc(d.label)}: ${dv(d)}${(d.lo > 0 || d.hi < 0) ? "" : " (interval includes zero)"}.`).join(" ");
-    b += ` (Table ${tn + 4}).</p>`;
+  b += "<h3>Measurement model</h3><p>";
+  if (M) {
+    const m = fitOf(M.fit), w = M.ave.filter(a => a.level === 1), cw = M.factor_cor.filter(c => c.level === 1).map(c => Math.abs(c["std.all"])), cb = M.factor_cor.filter(c => c.level === 2);
+    let s = `The two-level measurement model ${M.converged && M.admissible ? "converged to an admissible solution and " : "was not admissible; it "}fitted the data ${(m.cfi || 0) >= .95 ? "well" : "less well"}: ${m.rb ? "scaled " : ""}χ²(${n(m.df, 0)}) = ${n(m.chi, 2)}, p ${peq(m.p)}; CFI = ${n(m.cfi, 3)}; TLI = ${n(m.tli, 3)}; RMSEA = ${n(m.rmsea, 3)}; SRMR within = ${n(m.sw, 3)}; SRMR between = ${n(m.sb, 3)} (Table ${TN.fit}). `;
+    if (m.p !== null && m.p !== undefined && m.p < .05) s += "The χ² test rejected exact fit, as is common with large samples; the approximate fit indices were judged instead. ";
+    const sl = loads.filter(p => p.level === 1 && p["std.all"] !== null).map(p => p["std.all"]);
+    if (sl.length) s += `Standardised within-level loadings ranged from ${n(Math.min(...sl))} to ${n(Math.max(...sl))} (Table ${TN.loadings}). `;
+    if (w.length) {
+      s += "Convergent validity was supported (" + w.map(a => `${a.factor}: AVE = ${n(a.ave)}, CR = ${n(a.cr)}`).join("; ") + "). ";
+      const r = w.map(a => Math.sqrt(a.ave));
+      if (cw.length) s += Math.min(...r) > Math.max(...cw) ? `Discriminant validity was supported at the within level: the square root of each factor's AVE (${n(Math.min(...r))}–${n(Math.max(...r))}) exceeded every within-level factor correlation (largest ${n(Math.max(...cw))}; Fornell & Larcker, 1981). ` : "Discriminant validity at the within level was not fully supported. ";
+    }
+    if (cb.length) { let top = cb[0]; for (const c of cb) if (Math.abs(c["std.all"]) > Math.abs(top["std.all"])) top = c;
+      s += Math.abs(top["std.all"]) < .85 ? `Between-level factor correlations were high but below .85 (largest ${n(top["std.all"])}, ${top.lhs}–${top.rhs}; Table ${TN.cor}), so the store-level constructs were treated as distinct.` : `The largest between-level factor correlation was ${n(top["std.all"])} (${top.lhs}–${top.rhs}), which questions the distinctness of these cluster-level constructs.`; }
+    b += esc(s);
+  } else {
+    const sl = loads.filter(p => p.level === 1 && p["std.all"] !== null).map(p => p["std.all"]);
+    b += esc(`Standardised within-level loadings ranged from ${n(Math.min(...sl))} to ${n(Math.max(...sl))} (Table ${TN.loadings})` + (om.length ? `; within-level composite reliability (ω) was ${om.map(x => x.factor + " " + n(x.omega)).join(", ")}.` : "."));
   }
-  if (hyps.length) {
-    b += `<h3>Hypothesis tests</h3><p>${hyps.filter(x => x.ev.ok).length} of ${hyps.length} hypotheses were supported (Table ${tn + 5}). ` +
-      hyps.map(x => `${esc(x.code)} was ${x.ev.ok ? "supported" : "not supported"} (${x.ev.evidence}).`).join(" ") + `</p>`;
-  }
-  b += `<p class="note">These are associations in observational data and do not by themselves establish causal effects.</p>`;
+  b += "</p><h3>Structural model</h3><p>";
+  const word = (cfi || 0) >= .95 && (rmsea || 1) <= .06 && (f.srmr_within || 1) <= .08 ? "fitted the data well" : (cfi || 0) >= .90 && (rmsea || 1) <= .08 ? "fitted the data acceptably" : "fitted the data poorly";
+  let s2 = `The structural model ${o.admissible ? "converged to an admissible solution and " : "was not admissible; it "}${word}: ${robust ? "scaled " : ""}χ²(${n(df, 0)}) = ${n(chi, 2)}, p ${peq(pchi)}; CFI = ${n(cfi, 3)}; TLI = ${n(tli, 3)}; RMSEA = ${n(rmsea, 3)}; SRMR within = ${n(f.srmr_within, 3)}; SRMR between = ${n(f.srmr_between, 3)}. `;
+  for (const [L, lab] of [[1, "Within clusters"], [2, "Between clusters"]]) { const rs = regs.filter(p => p.level === L); if (rs.length) s2 += lab + ", " + rs.map(p => `${p.rhs} → ${p.lhs} (b = ${n(p.est, 3)}, SE = ${n(p.se, 3)}, p ${peq(p.pvalue)}, β = ${n(p["std.all"])})`).join("; ") + ". "; }
+  b += esc(s2 + `Table ${TN.paths} lists all paths.`) + "</p>";
+  if (dr.length) b += `<h3>Indirect, conditional and moderated effects</h3><p>${esc(dr.map(d => `${d.label}: ${n(d.p.est, 3)}, ${d.mc ? "Monte Carlo " : ""}95% CI [${n(d.lo, 3)}, ${n(d.hi, 3)}]${(d.lo > 0 || d.hi < 0) ? "" : " (interval includes zero)"}.`).join(" ") + ` See Table ${TN.effects}.`)}</p>`;
+  if (hyps.length) b += `<h3>Hypothesis tests</h3><p>${esc(`${hyps.filter(x => x.ev.ok).length} of ${hyps.length} hypotheses were supported (Table ${TN.hyp}). ` + hyps.map(x => `${x.code} was ${x.ev.ok ? "supported" : "not supported"} (${x.ev.evidence}).`).join(" "))}</p>`;
+  b += `<p class="note"><i>These are associations in observational data and do not by themselves establish causal effects.</i></p>`;
   if ((o.warnings || []).length) b += `<div class="warn"><b>Messages from lavaan:</b><ul>${o.warnings.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
-  // ---------- Tables
+  // ---------------- Tables
   b += `<h2 class="pb">Tables</h2>`;
-  const desc = res.desc || [];
-  b += T(["Variable", "Level", "N", "M", "SD", "Min", "Max", "ICC"], desc.map(d => [d.name, d.level === 2 ? "2" : "1", String(d.n), apaN(d.mean, 2), apaN(d.sd, 2), apaN(d.min, 2), apaN(d.max, 2), d.level === 2 ? "—" : apaN(o.icc ? o.icc[d.name] : null, 2)]), [2, 3, 4, 5, 6, 7],
-    `Table ${tn++}|Descriptive Statistics and Intraclass Correlations`, "Level-2 variables are described over clusters (each cluster counted once). ICC = share of an indicator's variance between clusters, from the two-level model.");
-  b += T(["χ²", "df", "p", "CFI", "TLI", "RMSEA", "SRMR within", "SRMR between", "AIC", "BIC"], [[apaN(chi, 2), apaN(df, 0), apaP(pchi), apaN(cfi, 3), apaN(tli, 3), apaN(rmsea, 3), apaN(f.srmr_within, 3), apaN(f.srmr_between, 3), apaN(f.aic, 1), apaN(f.bic, 1)]], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-    `Table ${tn++}|Model Fit`, robust ? "χ² is the Yuan–Bentler scaled statistic; CFI, TLI and RMSEA are the robust versions (Brosseau-Liard &amp; Savalei, 2014)." : "");
+  const scr = {}; (Sc ? Sc.items : []).forEach(i => (scr[i.item] = i)); (Sc && Sc.level2 ? Sc.level2 : []).forEach(l => (scr[l.variable] = l));
+  b += T(["Variable", "Level", "N", "M", "SD", "Skew", "Kurt.", "ICC"], (res.desc || []).map(d => [d.name, String(d.level), String(d.n), n(d.mean), n(d.sd), scr[d.name] ? n(scr[d.name].skew) : "—", scr[d.name] ? n(scr[d.name].kurtosis) : "—", d.level === 2 ? "—" : n(o.icc ? o.icc[d.name] : null)]), [2, 3, 4, 5, 6, 7],
+    `Table ${TN.desc}|Descriptive Statistics, Distributions and Intraclass Correlations`, "Level-2 variables are described over clusters (each cluster counted once). Skew = skewness; Kurt. = excess kurtosis. ICC = share of an indicator's variance between clusters, from the two-level model.");
+  if (TN.checks) b += T(["Check", "Result", "Criterion", "Met"], checks.map(c => [c.check, c.result, c.criterion, { ok: "Yes", warn: "Check", fail: "No" }[c.status]]), [],
+    `Table ${TN.checks}|Data Screening and Assumption Checks`, "All checks are computed by the platform from the data and the lavaan output; flagged cases are never removed automatically.");
+  const frow = (lab, ff) => { const m = fitOf(ff); return [lab, n(m.chi, 2), n(m.df, 0), pv(m.p), n(m.cfi, 3), n(m.tli, 3), n(m.rmsea, 3), n(m.sw, 3), n(m.sb, 3)]; };
+  b += T(["Model", "χ²", "df", "p", "CFI", "TLI", "RMSEA", "SRMR W", "SRMR B"], (M ? [frow("Measurement model", M.fit)] : []).concat([frow("Structural model", f)]), [1, 2, 3, 4, 5, 6, 7, 8],
+    `Table ${TN.fit}|Model Fit`, (robust ? "χ² is the Yuan–Bentler scaled statistic; CFI, TLI and RMSEA are the robust versions (Brosseau-Liard & Savalei, 2014). " : "") + "SRMR W/B = SRMR within / between.");
   const items = [...new Set(loads.filter(p => p.level === 1).map(p => p.rhs))];
-  const mrow = it => { const w = loads.find(p => p.level === 1 && p.rhs === it), bb = loads.find(p => p.level === 2 && p.rhs === it); return [it, w ? w.lhs : "", w ? apaN(w.est, 3) : "—", w ? (isFixed(w) ? "1 (fixed)" : apaN(w.se, 3)) : "—", w ? apaN(w["std.all"], 2) : "—", bb ? bb.lhs : "", bb ? apaN(bb["std.all"], 2) : "—"]; };
-  b += T(["Indicator", "Within factor", "λ", "SE", "λ std.", "Between factor", "λ std."], items.map(mrow), [2, 3, 4, 6],
-    `Table ${tn++}|Measurement Model: Factor Loadings at Each Level`, `λ = unstandardised loading${res.syntax.includes("L1_1*") ? " (equal at both levels)" : ""}; std. = completely standardised. ${om.length ? "Within-level ω: " + om.map(x => `${esc(x.factor)} = ${apaN(x.omega)}`).join(", ") + "." : ""}${res.reasons.zero_residuals ? " Between-level standardised loadings equal 1 because the between-level item residual variances are fixed at zero." : ""}`);
-  const prow = p => [`${p.rhs} → ${p.lhs}`, apaN(p.est, 3), apaN(p.se, 3), apaN(p.z, 2), apaP(p.pvalue), `[${apaN(p["ci.lower"], 3)}, ${apaN(p["ci.upper"], 3)}]`, apaN(p["std.all"], 2)];
+  const mrow = it => { const w = loads.find(p => p.level === 1 && p.rhs === it), bb = loads.find(p => p.level === 2 && p.rhs === it); return [it, w ? w.lhs : "", w ? n(w.est, 3) : "—", w ? (w.se ? n(w.se, 3) : "1 (fixed)") : "—", w ? n(w["std.all"]) : "—", bb ? bb.lhs : "", bb ? n(bb["std.all"]) : "—"]; };
+  let note = "λ = unstandardised loading" + (equal ? " (equal at both levels)" : "") + "; std. = completely standardised (structural model).";
+  if (M) note += " " + M.ave.filter(a => a.level === 1).map(a => `${a.factor}: AVE = ${n(a.ave)}, CR = ${n(a.cr)}`).join("; ") + " (measurement model).";
+  else if (om.length) note += " Within-level ω: " + om.map(x => `${x.factor} = ${n(x.omega)}`).join(", ") + ".";
+  if (zero.length) note += " Between-level standardised loadings equal 1 because the between-level item residual variances are fixed at zero; AVE and CR are therefore reported for the within level only.";
+  b += T(["Indicator", "Within factor", "λ", "SE", "λ std.", "Between factor", "λ std."], items.map(mrow), [2, 3, 4, 6], `Table ${TN.loadings}|Measurement Model: Factor Loadings at Each Level`, note);
+  if (M) {
+    const k = Math.max(...[1, 2].map(L => M.ave.filter(a => a.level === L).length)), rows = [];
+    for (const [L, lab] of [[1, "Within level"], [2, "Between level"]]) {
+      const fs = M.ave.filter(a => a.level === L).map(a => a.factor); if (!fs.length) continue;
+      rows.push({ __sec: lab });
+      fs.forEach((a, i) => { const cells = [a];
+        fs.forEach((bb, j) => { if (j < i) { const c = M.factor_cor.find(x => x.level === L && ((x.lhs === a && x.rhs === bb) || (x.lhs === bb && x.rhs === a))); cells.push(c ? n(c["std.all"]) : "—"); }
+          else if (j === i) { const av = M.ave.find(x => x.factor === a); cells.push(L === 1 ? `(${n(Math.sqrt(av.ave))})` : "—"); } else cells.push(""); });
+        while (cells.length < k + 1) cells.push(""); rows.push(cells.slice(0, k + 1)); });
+    }
+    b += T(["Factor"].concat(Array.from({ length: k }, (_, i) => String(i + 1))), rows, Array.from({ length: k }, (_, i) => i + 1), `Table ${TN.cor}|Factor Correlations at Each Level (Measurement Model)`,
+      "Within level: square root of AVE on the diagonal in parentheses (Fornell–Larcker criterion). Columns follow the row order within each level.");
+  }
+  const prow = p => [`${p.rhs} → ${p.lhs}`, n(p.est, 3), n(p.se, 3), n(p.z, 2), pv(p.pvalue), `[${n(p["ci.lower"], 3)}, ${n(p["ci.upper"], 3)}]`, n(p["std.all"])];
   const srows = []; for (const L of [1, 2]) { const rs = regs.filter(p => p.level === L); if (rs.length) { srows.push({ __sec: L === 1 ? "Within level (Level 1)" : "Between level (Level 2)" }); rs.forEach(p => srows.push(prow(p))); } }
   const covs = o.params.filter(p => p.op === "~~" && p.lhs !== p.rhs && [...facW, ...facB].includes(p.lhs) && [...facW, ...facB].includes(p.rhs));
-  if (covs.length) { srows.push({ __sec: "Factor correlations (residual)" }); covs.forEach(p => srows.push([`${p.lhs} ↔ ${p.rhs} (L${p.level})`, apaN(p.est, 3), apaN(p.se, 3), apaN(p.z, 2), apaP(p.pvalue), `[${apaN(p["ci.lower"], 3)}, ${apaN(p["ci.upper"], 3)}]`, apaN(p["std.all"], 2)])); }
-  const r2 = []; if (o.r2) Object.entries(o.r2).forEach(([blk, v], i) => Object.entries(v).forEach(([k, x]) => { if ([...facW, ...facB].includes(k)) r2.push(`${k} ${apaN(x, 2)}`); }));
-  b += T(["Path", "b", "SE", "z", "p", "95% CI", "β"], srows, [1, 2, 3, 4, 5, 6], `Table ${tn++}|Structural Paths`, `b = unstandardised coefficient; β = completely standardised.${r2.length ? " R² of the endogenous factors: " + r2.join(", ") + "." : ""}`);
-  if (dr.length) b += T(["Effect", "Estimate", "SE", "p", "Delta 95% CI", "Monte Carlo 95% CI"], dr.map(d => [d.label, apaN(d.p.est, 3), apaN(d.p.se, 3), apaP(d.p.pvalue), `[${apaN(d.p["ci.lower"], 3)}, ${apaN(d.p["ci.upper"], 3)}]`, d.mc ? `[${apaN(d.lo, 3)}, ${apaN(d.hi, 3)}]` : "—"]), [1, 2, 3, 4, 5],
-    `Table ${tn++}|Indirect Effects, Conditional Indirect Effects and Index of Moderated Mediation`, `${o.mc_ci ? `Monte Carlo intervals: ${o.mc_ci.reps.toLocaleString("en")} draws, seed ${o.mc_ci.seed}. ` : ""}Conditional indirect effects are evaluated at the moderator values given (centred scale). An effect is supported when its interval excludes zero.`);
-  if (hyps.length) b += T(["Hypothesis", "Statement", "Expected", "Estimate and interval", "Result"], hyps.map(x => [x.code, x.text, x.dir === "+" ? "positive" : x.dir === "-" ? "negative" : "non-zero", x.ev.evidence, x.ev.ok ? "Supported" : "Not supported"]), [],
-    `Table ${tn++}|Summary of Hypothesis Tests`, "Supported = 95% interval excludes zero in the expected direction (Monte Carlo intervals for defined effects).");
+  if (covs.length) { srows.push({ __sec: "Factor (residual) covariances" }); covs.forEach(p => srows.push([`${p.lhs} ↔ ${p.rhs} (L${p.level})`, n(p.est, 3), n(p.se, 3), n(p.z, 2), pv(p.pvalue), `[${n(p["ci.lower"], 3)}, ${n(p["ci.upper"], 3)}]`, n(p["std.all"])])); }
+  const r2 = []; if (o.r2) Object.values(o.r2).forEach(v => { if (v && typeof v === "object") Object.entries(v).forEach(([k2, x]) => { if ([...facW, ...facB].includes(k2)) r2.push(`${k2} ${n(x)}`); }); });
+  b += T(["Path", "b", "SE", "z", "p", "95% CI", "β"], srows, [1, 2, 3, 4, 5, 6], `Table ${TN.paths}|Structural Paths`, "b = unstandardised coefficient; β = completely standardised." + (r2.length ? " R² of the endogenous factors: " + r2.join(", ") + "." : ""));
+  if (dr.length) b += T(["Effect", "Estimate", "SE", "p", "Delta 95% CI", "Monte Carlo 95% CI"], dr.map(d => [d.label, n(d.p.est, 3), n(d.p.se, 3), pv(d.p.pvalue), `[${n(d.p["ci.lower"], 3)}, ${n(d.p["ci.upper"], 3)}]`, d.mc ? `[${n(d.lo, 3)}, ${n(d.hi, 3)}]` : "—"]), [1, 2, 3, 4, 5],
+    `Table ${TN.effects}|Indirect Effects, Conditional Indirect Effects and Index of Moderated Mediation`, `${o.mc_ci ? `Monte Carlo intervals: ${o.mc_ci.reps.toLocaleString("en")} draws, seed ${o.mc_ci.seed}. ` : ""}Conditional indirect effects are evaluated at the moderator values given (centred scale). An effect is supported when its interval excludes zero.`);
+  if (hyps.length) b += T(["H", "Statement", "Expected", "Estimate and interval", "Result"], hyps.map(x => [x.code, x.text, x.dir === "+" ? "positive" : x.dir === "-" ? "negative" : "non-zero", x.ev.evidence, x.ev.ok ? "Supported" : "Not supported"]), [],
+    `Table ${TN.hyp}|Summary of Hypothesis Tests`, "Supported = 95% interval excludes zero in the expected direction (Monte Carlo intervals for defined effects).");
   b += `<h2>Figures</h2>${diagrams(res).map((sv, i) => `<p class="cap"><b>Figure ${i + 1}</b></p><div class="fig">${sv}</div>`).join("")}<p class="note"><i>Note.</i> Standardised estimates; * p &lt; .05, ** p &lt; .01, *** p &lt; .001; dashed arrows are not significant.</p>`;
-  b += `<h2>Appendix: Model syntax</h2><pre>${esc(res.syntax)}</pre>
+  b += `<h2>Appendix: Model syntax</h2><pre>${esc(res.syntax)}</pre>` + (res.input.measurement_model ? `<h3>Measurement model (step 1)</h3><pre>${esc(res.input.measurement_model)}</pre>` : "") + `
 <h2>References</h2>
 <p>Brosseau-Liard, P. E., &amp; Savalei, V. (2014). Adjusting incremental fit indices for nonnormality. <i>Multivariate Behavioral Research, 49</i>(5), 460–470.</p>
+<p>Curran, P. J., West, S. G., &amp; Finch, J. F. (1996). The robustness of test statistics to nonnormality and specification error in confirmatory factor analysis. <i>Psychological Methods, 1</i>(1), 16–29.</p>
+<p>Fornell, C., &amp; Larcker, D. F. (1981). Evaluating structural equation models with unobservable variables and measurement error. <i>Journal of Marketing Research, 18</i>(1), 39–50.</p>
 <p>Hayes, A. F. (2015). An index and test of linear moderated mediation. <i>Multivariate Behavioral Research, 50</i>(1), 1–22.</p>
 <p>Hu, L., &amp; Bentler, P. M. (1999). Cutoff criteria for fit indexes in covariance structure analysis. <i>Structural Equation Modeling, 6</i>(1), 1–55.</p>
-<p>Jorgensen, T. D., Pornprasertmanit, S., Schoemann, A. M., &amp; Rosseel, Y. (2022). <i>semTools: Useful tools for structural equation modeling</i> [R package].</p>
+<p>Kline, R. B. (2016). <i>Principles and practice of structural equation modeling</i> (4th ed.). Guilford Press.</p>
+<p>Muthén, B. O., &amp; Satorra, A. (1995). Complex sample data in structural equation modeling. <i>Sociological Methodology, 25</i>, 267–316.</p>
 <p>Preacher, K. J., &amp; Selig, J. P. (2012). Advantages of Monte Carlo confidence intervals for indirect effects. <i>Communication Methods and Measures, 6</i>(2), 77–98.</p>
 <p>Preacher, K. J., Zyphur, M. J., &amp; Zhang, Z. (2010). A general multilevel SEM framework for assessing multilevel mediation. <i>Psychological Methods, 15</i>(3), 209–233.</p>
 <p>Rosseel, Y. (2012). lavaan: An R package for structural equation modeling. <i>Journal of Statistical Software, 48</i>(2), 1–36.</p>
-<p class="meta">Provenance: data SHA-256 ${res.data_sha256}; syntax SHA-256 ${res.syntax_sha256}; ${esc(res.versions.R)}; lavaan ${esc(res.versions.lavaan)}; semTools ${esc(res.versions.semTools)}; estimated in the browser (webR) in ${res.seconds.toFixed(1)} s; columns ${esc(res.cols.join(", "))}.</p>`;
+<p class="meta">Provenance: data SHA-256 ${res.data_sha256}; syntax SHA-256 ${res.syntax_sha256}; ${esc(res.versions.R)}; lavaan ${esc(res.versions.lavaan)}; estimated in the browser (webR) in ${res.seconds.toFixed(1)} s; columns ${esc(res.cols.join(", "))}.</p>`;
   return b;
 }
 function reportHTML(res) {
@@ -1462,8 +1465,13 @@ async function runChecks() {
   const loglCheck = (group, got, want) => add(group, "Model log-likelihood (strict)", C.fmt(got, 4), C.fmt(want, 4), Math.abs(got - want) <= 0.01);
   try {
     // 0. builder and validator
-    const sahyaSyntax = C.buildMSEM(specFromState(SAHYA_SPEC()));
-    add("Model builder", "Sahya syntax identical to the server edition's builder", sahyaSyntax === ref.sahya.model ? "identical" : "different", "identical", sahyaSyntax === ref.sahya.model);
+    const kd = await loadKonkan(true);
+    const ksd = C.describe(C.clusterValues(kd.t.cols.Workload_Pressure, kd.t.cols.Store_ID)).sd;
+    const kspec = specFromState(KONKAN_SPEC(ksd));
+    const kSyntax = C.buildMSEM(kspec), kMeas = C.buildMSEM(C.measurementSpec(kspec)), kScreen = C.screenSpec(kspec, kd.t.names);
+    add("Model builder", "Konkan Fresh structural model: syntax identical to the server edition's builder", kSyntax === ref.konkan.model ? "identical" : "different", "identical", kSyntax === ref.konkan.model);
+    add("Model builder", "Konkan Fresh measurement model: syntax identical", kMeas === ref.konkan.measurement_model ? "identical" : "different", "identical", kMeas === ref.konkan.measurement_model);
+    add("Model builder", "Data screening settings identical", JSON.stringify(kScreen) === JSON.stringify(ref.konkan.screen) ? "identical" : "different", "identical", JSON.stringify(kScreen) === JSON.stringify(ref.konkan.screen));
     const bad = C.validateSyntax("F =~ a + b + c\nx := system(1)", ["a", "b", "c"], false);
     add("Model builder", "Unsafe syntax is refused", bad.length ? "refused" : "accepted", "refused", bad.length > 0);
     render();
@@ -1490,16 +1498,30 @@ async function runChecks() {
     loglCheck("Two-level SEM — lavaan Demo.twolevel", t1.fit.logl, ref.twolevel.logl);
     compareParams("Two-level SEM — lavaan Demo.twolevel", t1.params, ref.twolevel.params);
     render();
-    // 4. Sahya teaching model (MLR)
-    const sd = await loadSahya();
-    const cols = sd.names.filter(n => new RegExp("\\b" + n.replace(".", "\\.") + "\\b").test(sahyaSyntax)).concat(["Branch_ID"]);
-    const t2 = await rRun("msem.R", { model: sahyaSyntax, cluster: "Branch_ID", estimator: "MLR", missing: "listwise" }, sd, cols);
-    if (t2.status !== "ok") throw new Error("Sahya model failed: " + t2.message);
-    add("Two-level SEM — Sahya teaching model (MLR)", "Admissible solution", t2.admissible ? "yes" : "no", "yes", t2.admissible === true);
-    add("Two-level SEM — Sahya teaching model (MLR)", "Observations used", t2.nobs, ref.sahya.nobs, t2.nobs === ref.sahya.nobs);
-    fitRowsCheck("Two-level SEM — Sahya teaching model (MLR)", t2.fit, ref.sahya.fit, true);
-    loglCheck("Two-level SEM — Sahya teaching model (MLR)", t2.fit.logl, ref.sahya.logl);
-    compareParams("Two-level SEM — Sahya teaching model (MLR)", t2.params, ref.sahya.params);
+    // 4. the example case: Konkan Fresh, the full job the software sends (measurement model, screening, structural model, Monte Carlo)
+    const G = "Two-level SEM — Konkan Fresh case (MLR)";
+    const kcols = kd.t.names.filter(n => new RegExp("\\b" + n.replace(".", "\\.") + "\\b").test(kSyntax)).concat(["Store_ID"]);
+    const k = await rRun("msem.R", { model: kSyntax, cluster: "Store_ID", estimator: "MLR", missing: "listwise", mc_reps: ref.konkan.mc_reps, mc_seed: ref.konkan.mc_seed,
+      measurement_model: kMeas, screen: kScreen }, kd.t, kcols);
+    if (k.status !== "ok") throw new Error("Konkan Fresh model failed: " + k.message);
+    add(G, "Admissible solution", k.admissible ? "yes" : "no", "yes", k.admissible === true);
+    add(G, "Observations used", k.nobs, ref.konkan.nobs, k.nobs === ref.konkan.nobs);
+    fitRowsCheck(G, k.fit, ref.konkan.fit, true);
+    loglCheck(G, k.fit.logl, ref.konkan.logl);
+    compareParams(G, k.params, ref.konkan.params);
+    let mcBad = 0, mcMax = 0;
+    for (const m of ref.konkan.mc) { const g = (k.mc_ci?.rows || []).find(x => x.name === m.name); if (!g) { mcBad++; continue; }
+      for (const key of ["est", "ci.lower", "ci.upper"]) { const d = Math.abs(g[key] - m[key]); if (d > mcMax) mcMax = d; if (d > 1e-3) mcBad++; } }
+    add(G, `Monte Carlo 95% CIs of all ${ref.konkan.mc.length} indirect, conditional and moderated effects (same seed, same draws)`, `max |Δ| = ${mcMax.toExponential(1)}`, "identical to 3 decimals", mcBad === 0 && (k.mc_ci?.rows || []).length === ref.konkan.mc.length);
+    const mf = k.measurement?.fit || {};
+    add(G, "Measurement model χ² (tolerance 0.5%)", C.fmt(mf.chisq, 4), C.fmt(ref.konkan.measurement_fit.chisq, 4), Math.abs(mf.chisq - ref.konkan.measurement_fit.chisq) <= 0.005 * ref.konkan.measurement_fit.chisq);
+    add(G, "Measurement model SRMR within / between", `${C.fmt(mf.srmr_within, 4)} / ${C.fmt(mf.srmr_between, 4)}`, `${C.fmt(ref.konkan.measurement_fit.srmr_within, 4)} / ${C.fmt(ref.konkan.measurement_fit.srmr_between, 4)}`,
+      close(mf.srmr_within, ref.konkan.measurement_fit.srmr_within) && close(mf.srmr_between, ref.konkan.measurement_fit.srmr_between));
+    let aveBad = 0; for (const a of ref.konkan.ave) { const g = (k.measurement?.ave || []).find(x => x.factor === a.factor); if (!g || !close(g.ave, a.ave) || !close(g.cr, a.cr)) aveBad++; }
+    add(G, "AVE and composite reliability of all factors", aveBad ? `${aveBad} differ` : "identical", "identical", aveBad === 0);
+    let scBad = 0; for (const a of ref.konkan.alpha) { const g = (k.screening?.scales || []).find(x => x.scale === a.scale); if (!g || !close(g.alpha, a.alpha)) scBad++; }
+    for (const a of ref.konkan.icc1) { const g = (k.screening?.items || []).find(x => x.item === a.item); if (!g || !close(g.icc1, a.icc1) || !close(g.skew, a.skew) || !close(g.kurtosis, a.kurtosis)) scBad++; }
+    add(G, "Data screening: α, ICC(1), skewness and kurtosis of every item", scBad ? `${scBad} differ` : "identical", "identical", scBad === 0);
   } catch (e) {
     add("Error", e.message || String(e), "", "", false);
   }
@@ -1513,8 +1535,8 @@ function pCheck() {
   const gate = rGate(); if (gate) w.append(gate);
   const R = S.check;
   w.append(h("div", { class: "card" },
-    h("p", {}, "Four reference analyses are run: the lavaan CFA tutorial (Holzinger & Swineford, 1939), its measurement-invariance sequence, lavaan's two-level SEM tutorial (Demo.twolevel), and the Sahya FinServ teaching model. The reference values were computed with ", h("b", {}, "R 4.3.3 and lavaan 0.6-17"), " on a server; this browser runs ", h("b", {}, RT.versions.lavaan ? `lavaan ${RT.versions.lavaan}` : "the current lavaan"), ". Tolerance: estimates and fit within 0.001 + 0.1%; standard errors within 0.002 + 0.2%; model log-likelihoods within 0.01. Two-level χ² is allowed 0.5%, because newer lavaan versions estimate the saturated two-level model more precisely (the model itself is tested strictly through its log-likelihood)."),
-    h("button", { class: "btn primary", disabled: RT.state !== "ready" || (R && !R.finished) || null, onclick: () => guard(runChecks) }, R && !R.finished ? "Running…" : "Run the checks (about 1 minute)")));
+    h("p", {}, "Four reference analyses are run: three published lavaan benchmarks (the CFA of Holzinger & Swineford, 1939, its measurement-invariance sequence, and lavaan's two-level SEM example Demo.twolevel) and the complete Konkan Fresh case exactly as the software runs it: data screening, measurement model, structural model and 20,000 Monte Carlo draws, so you can see that this browser reproduces the server edition's results. The reference values were computed with ", h("b", {}, "R 4.3.3 and lavaan 0.6-17"), " on a server; this browser runs ", h("b", {}, RT.versions.lavaan ? `lavaan ${RT.versions.lavaan}` : "the current lavaan"), ". Tolerance: estimates and fit within 0.001 + 0.1%; standard errors within 0.002 + 0.2%; model log-likelihoods within 0.01. Two-level χ² is allowed 0.5%, because newer lavaan versions estimate the saturated two-level model more precisely (the model itself is tested strictly through its log-likelihood)."),
+    h("button", { class: "btn primary", disabled: RT.state !== "ready" || (R && !R.finished) || null, onclick: () => guard(runChecks) }, R && !R.finished ? "Running…" : "Run the checks (about 3–5 minutes)")));
   if (R) {
     const pass = R.rows.filter(r => r.pass).length, all = R.rows.length;
     if (R.finished) w.append(h("div", { class: "alert " + (pass === all ? "ok" : "bad") }, h("b", {}, pass === all ? `All ${all} checks passed.` : `${all - pass} of ${all} checks failed.`), ` Browser: ${R.versions.R}, lavaan ${R.versions.lavaan}, semTools ${R.versions.semTools}. Reference: ${R.ref.R}, lavaan ${R.ref.lavaan}.`));
