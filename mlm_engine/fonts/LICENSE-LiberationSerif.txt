@@ -1,0 +1,2 @@
+Liberation Serif fonts (version 2.1.5), subset for this application.
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
