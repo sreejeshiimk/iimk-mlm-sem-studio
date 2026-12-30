@@ -20,7 +20,7 @@ ref <- list(
   generated_with = list(R = R.version.string, lavaan = as.character(packageVersion("lavaan")), semTools = as.character(packageVersion("semTools"))),
   cfa = list(model = HS, factors = fac, fit = cfa$fit[c("chisq","df","cfi","tli","rmsea","srmr")], omega = cfa$omega, ave = cfa$ave, params = pick(cfa)),
   invariance = list(chisq = sapply(inv$invariance$models, function(m) m$chisq), df = sapply(inv$invariance$models, function(m) m$df)),
-  twolevel = list(model = TL, fit = tl$fit[c("chisq","df","cfi","rmsea","srmr_within","srmr_between")], params = pick(tl)),
-  sahya = list(model = sa_model, fit = sa$fit[c("chisq","df","cfi","rmsea","srmr_within","srmr_between")], nobs = sa$nobs, admissible = sa$admissible, params = pick(sa)))
+  twolevel = list(model = TL, fit = tl$fit[c("chisq","df","cfi","rmsea","srmr_within","srmr_between")], logl = tl$fit$logl, params = pick(tl)),
+  sahya = list(model = sa_model, fit = sa$fit[c("chisq","df","cfi","rmsea","srmr_within","srmr_between")], logl = sa$fit$logl, nobs = sa$nobs, admissible = sa$admissible, params = pick(sa)))
 writeLines(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE, null = "null"), "web/selftest_reference.json")
 cat("ok\n")
