@@ -18,17 +18,17 @@ def grab(tag):
     res['_icc'] = R['null']['icc']; res['_group'] = eng.gcol; res['_y'] = eng.ycol
     out[tag] = res
 # classroom
-web.load_path('c.xlsx', '/home/claude/repo/sample_data/classroom_teaching_style.xlsx', None, 1, None)
+web.load_path('c.xlsx', '/home/claude/repo/tests/fixtures/validation/classroom_teaching_style.xlsx', None, 1, None)
 spec = dict(group='Classroom_ID', outcome='Performance', group_label='Classroom', bootstrap=50, influence=False,
             l1=[dict(name='Motivation', center='cwc', add_group_mean=True)],
             l2=[dict(name='Teaching_Style', column='Teaching_Style', kind='categorical', reference='Discussion')],
             random_slopes=['Motivation'], cross_level=[['Motivation', 'Teaching_Style']])
 web.run(json.dumps(spec), None); grab('classroom')
 # sahya
-X = '/home/claude/repo/sample_data/Sahya_FinServ_MLM_Data.xlsx'
+X = '/home/claude/repo/tests/fixtures/validation/Sahya_FinServ_MLM_Data.xlsx'
 web.load_path('x.xlsx', X, 'RM_Survey', 1, None); web.load_path('x.xlsx', X, 'Branch_Records', 2, 'Branch_ID')
 web.make_scale('Self_Efficacy', ['SE1', 'SE2', 'SE3', 'SE4'], ['SE4'], 1, 7, 3, 'mean')
-s = json.load(open('/home/claude/repo/sample_data/sahya_spec_partC.json')); s['bootstrap'] = 50; s['influence'] = False
+s = json.load(open('/home/claude/repo/tests/fixtures/validation/sahya_spec_partC.json')); s['bootstrap'] = 50; s['influence'] = False
 web.run(json.dumps(s), None); grab('sahya')
 json.dump(web._clean(out), open('engine_estimates.json', 'w'), indent=1, default=str)
 for t in out:
