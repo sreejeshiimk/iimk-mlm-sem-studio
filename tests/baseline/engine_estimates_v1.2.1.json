@@ -1,0 +1,500 @@
+{
+ "classroom": {
+  "M0": {
+   "formula": "Performance ~ 1",
+   "re_terms": [],
+   "fixed": {
+    "Intercept": {
+     "b": 72.49955993869492,
+     "se": 0.3914175067996225
+    }
+   },
+   "tau": {
+    "Intercept": 14.389554389295075
+   },
+   "sigma2": 22.155146737632236,
+   "llf_reml": -7393.90776833661,
+   "llf_ml": null
+  },
+  "M1": {
+   "formula": "Performance ~ Motivation_cwc",
+   "re_terms": [],
+   "fixed": {
+    "Intercept": {
+     "b": 72.49850034993138,
+     "se": 0.39139649607854327
+    },
+    "Motivation_cwc": {
+     "b": 1.4444378931410775,
+     "se": 0.05134231929016995
+    }
+   },
+   "tau": {
+    "Intercept": 14.622444939965195
+   },
+   "sigma2": 16.567886681400573,
+   "llf_reml": -7054.864265066117,
+   "llf_ml": null
+  },
+  "M2": {
+   "formula": "Performance ~ Motivation_cwc + Motivation_gm + Teaching_Style_Lecture",
+   "re_terms": [],
+   "fixed": {
+    "Intercept": {
+     "b": 75.16872578084975,
+     "se": 0.40680355077517305
+    },
+    "Motivation_cwc": {
+     "b": 1.4444378931410777,
+     "se": 0.05134014187314924
+    },
+    "Motivation_gm": {
+     "b": 0.24999472793275124,
+     "se": 0.4104060993438246
+    },
+    "Teaching_Style_Lecture": {
+     "b": -5.338052174161187,
+     "se": 0.5755079362406581
+    }
+   },
+   "tau": {
+    "Intercept": 7.58428796831847
+   },
+   "sigma2": 16.56648142998283,
+   "llf_reml": -7022.919137994777,
+   "llf_ml": null
+  },
+  "M3": {
+   "formula": "Performance ~ Motivation_cwc + Motivation_gm + Teaching_Style_Lecture",
+   "re_terms": [
+    "Motivation_cwc"
+   ],
+   "fixed": {
+    "Intercept": {
+     "b": 75.12982951420696,
+     "se": 0.41406887108219215
+    },
+    "Motivation_cwc": {
+     "b": 1.42471190647177,
+     "se": 0.07539654380058958
+    },
+    "Motivation_gm": {
+     "b": 0.25639354968301653,
+     "se": 0.4101066494504759
+    },
+    "Teaching_Style_Lecture": {
+     "b": -5.2609703545898485,
+     "se": 0.5956824766620612
+    }
+   },
+   "tau": {
+    "Intercept": 7.618776718408056,
+    "Motivation_cwc": 0.30453713827461315
+   },
+   "sigma2": 15.751591407643062,
+   "llf_reml": -7002.402253938879,
+   "llf_ml": null
+  },
+  "M4": {
+   "formula": "Performance ~ Motivation_cwc + Motivation_gm + Teaching_Style_Lecture + Motivation_cwc_x_Teaching_Style_Lecture",
+   "re_terms": [
+    "Motivation_cwc"
+   ],
+   "fixed": {
+    "Intercept": {
+     "b": 75.16851095005339,
+     "se": 0.40679769924489917
+    },
+    "Motivation_cwc": {
+     "b": 1.621611253267272,
+     "se": 0.10367733966483933
+    },
+    "Motivation_gm": {
+     "b": 0.25819040047644787,
+     "se": 0.41010029331018083
+    },
+    "Teaching_Style_Lecture": {
+     "b": -5.338390479486071,
+     "se": 0.5754899726129161
+    },
+    "Motivation_cwc_x_Teaching_Style_Lecture": {
+     "b": -0.3923902882011377,
+     "se": 0.14673428818349157
+    }
+   },
+   "tau": {
+    "Intercept": 7.618131499259828,
+    "Motivation_cwc": 0.2753043362979345
+   },
+   "sigma2": 15.746554659701381,
+   "llf_reml": -6999.898708497534,
+   "llf_ml": null
+  },
+  "_comparison": [
+   {
+    "model": "M0",
+    "label": "Null model",
+    "k": 3,
+    "deviance": 14787.772431820467,
+    "AIC": 14793.772431820467,
+    "BIC": 14811.176605781342,
+    "vs": null,
+    "chi2": null,
+    "df": null,
+    "p": null,
+    "test": null,
+    "chi2_ml": null
+   },
+   {
+    "model": "M1",
+    "label": "Level-1 predictors",
+    "k": 4,
+    "deviance": 14105.584473144827,
+    "AIC": 14113.584473144827,
+    "BIC": 14136.790038425992,
+    "vs": "M0",
+    "chi2": 682.1879586756404,
+    "df": 1.0,
+    "p": 2.234193048905159e-150,
+    "test": "ML deviance, \u03c7\u00b2(1)",
+    "chi2_ml": null
+   },
+   {
+    "model": "M2",
+    "label": "Level-2 predictors",
+    "k": 6,
+    "deviance": 14041.827812427942,
+    "AIC": 14053.827812427942,
+    "BIC": 14088.636160349692,
+    "vs": "M1",
+    "chi2": 63.75666071688465,
+    "df": 2.0,
+    "p": 1.430266718730212e-14,
+    "test": "ML deviance, \u03c7\u00b2(2)",
+    "chi2_ml": null
+   },
+   {
+    "model": "M3",
+    "label": "Random slope(s)",
+    "k": 8,
+    "deviance": 14001.54886911187,
+    "AIC": 14017.54886911187,
+    "BIC": 14063.959999674202,
+    "vs": "M2",
+    "chi2": 41.033768111796235,
+    "df": 2.0,
+    "p": 6.894220236850248e-10,
+    "test": "REML LR, \u00bd\u03c7\u00b2(1) + \u00bd\u03c7\u00b2(2)",
+    "chi2_ml": 40.2789433160724
+   },
+   {
+    "model": "M4",
+    "label": "Cross-level interaction(s)",
+    "k": 9,
+    "deviance": 13994.469658606944,
+    "AIC": 14012.469658606944,
+    "BIC": 14064.682180489568,
+    "vs": "M3",
+    "chi2": 7.079210504925868,
+    "df": 1.0,
+    "p": 0.007798336116432006,
+    "test": "ML deviance, \u03c7\u00b2(1)",
+    "chi2_ml": null
+   }
+  ],
+  "_icc": 0.3937521431442872,
+  "_group": "group_id",
+  "_y": "Performance"
+ },
+ "sahya": {
+  "M0": {
+   "formula": "Target_Achievement ~ 1",
+   "re_terms": [],
+   "fixed": {
+    "Intercept": {
+     "b": 91.6733111136631,
+     "se": 0.7545820281871195
+    }
+   },
+   "tau": {
+    "Intercept": 58.92570552139866
+   },
+   "sigma2": 136.08431147029174,
+   "llf_reml": -7328.331519152635,
+   "llf_ml": null
+  },
+  "M1": {
+   "formula": "Target_Achievement ~ Self_Efficacy_cwc + Tenure_Months_gmc + Training_Hours_gmc + Gender_Female",
+   "re_terms": [],
+   "fixed": {
+    "Intercept": {
+     "b": 91.57460479183423,
+     "se": 0.7795914208015743
+    },
+    "Self_Efficacy_cwc": {
+     "b": 4.329148113363192,
+     "se": 0.254021104917439
+    },
+    "Tenure_Months_gmc": {
+     "b": 0.04619948342856813,
+     "se": 0.009402910498946584
+    },
+    "Training_Hours_gmc": {
+     "b": 0.08321216746286504,
+     "se": 0.032577578014610364
+    },
+    "Gender_Female": {
+     "b": 0.20880189885625716,
+     "se": 0.5168114560066739
+    }
+   },
+   "tau": {
+    "Intercept": 59.05888856397495
+   },
+   "sigma2": 114.48387980439988,
+   "llf_reml": -7181.217448359188,
+   "llf_ml": null
+  },
+  "M2": {
+   "formula": "Target_Achievement ~ Self_Efficacy_cwc + Tenure_Months_gmc + Training_Hours_gmc + Gender_Female + Self_Efficacy_gm + Manager_Style_Coaching + Location_Rural + Location_Urban + Market_Potential_c",
+   "re_terms": [],
+   "fixed": {
+    "Intercept": {
+     "b": 87.9939527138073,
+     "se": 0.9338324920502301
+    },
+    "Self_Efficacy_cwc": {
+     "b": 4.333144017972317,
+     "se": 0.25387880308485355
+    },
+    "Tenure_Months_gmc": {
+     "b": 0.04604303620742439,
+     "se": 0.009358471457980624
+    },
+    "Training_Hours_gmc": {
+     "b": 0.06872458665947834,
+     "se": 0.03249245555785911
+    },
+    "Gender_Female": {
+     "b": 0.2270090717001361,
+     "se": 0.5144137742740517
+    },
+    "Self_Efficacy_gm": {
+     "b": 4.389198966887842,
+     "se": 1.2743199290683769
+    },
+    "Manager_Style_Coaching": {
+     "b": 5.987171417611413,
+     "se": 1.0745238837777913
+    },
+    "Location_Rural": {
+     "b": -1.6914958599167635,
+     "se": 1.3965175909532657
+    },
+    "Location_Urban": {
+     "b": 3.630687318826554,
+     "se": 1.2476982185882053
+    },
+    "Market_Potential_c": {
+     "b": 1.7163538753176983,
+     "se": 0.33344383420294876
+    }
+   },
+   "tau": {
+    "Intercept": 24.52126221877739
+   },
+   "sigma2": 114.35900715413634,
+   "llf_reml": -7130.406461177852,
+   "llf_ml": null
+  },
+  "M3": {
+   "formula": "Target_Achievement ~ Self_Efficacy_cwc + Tenure_Months_gmc + Training_Hours_gmc + Gender_Female + Self_Efficacy_gm + Manager_Style_Coaching + Location_Rural + Location_Urban + Market_Potential_c",
+   "re_terms": [
+    "Self_Efficacy_cwc"
+   ],
+   "fixed": {
+    "Intercept": {
+     "b": 88.38146242837016,
+     "se": 0.9537209847795705
+    },
+    "Self_Efficacy_cwc": {
+     "b": 4.22053023720271,
+     "se": 0.29336246130826416
+    },
+    "Tenure_Months_gmc": {
+     "b": 0.045782811502086324,
+     "se": 0.009323370996613563
+    },
+    "Training_Hours_gmc": {
+     "b": 0.07059988375714255,
+     "se": 0.0324260078011908
+    },
+    "Gender_Female": {
+     "b": 0.20365456225359277,
+     "se": 0.5130112246562357
+    },
+    "Self_Efficacy_gm": {
+     "b": 4.708310954713983,
+     "se": 1.274715544584708
+    },
+    "Manager_Style_Coaching": {
+     "b": 5.218276907371719,
+     "se": 1.156406208560037
+    },
+    "Location_Rural": {
+     "b": -1.583910934444172,
+     "se": 1.3823935940803642
+    },
+    "Location_Urban": {
+     "b": 3.482062292381158,
+     "se": 1.2346642354681412
+    },
+    "Market_Potential_c": {
+     "b": 1.7088445766996236,
+     "se": 0.32917054033146653
+    }
+   },
+   "tau": {
+    "Intercept": 24.830567679738696,
+    "Self_Efficacy_cwc": 2.2872805547026864
+   },
+   "sigma2": 112.05072363297211,
+   "llf_reml": -7126.795770842564,
+   "llf_ml": null
+  },
+  "M4": {
+   "formula": "Target_Achievement ~ Self_Efficacy_cwc + Tenure_Months_gmc + Training_Hours_gmc + Gender_Female + Self_Efficacy_gm + Manager_Style_Coaching + Location_Rural + Location_Urban + Market_Potential_c + Self_Efficacy_cwc_x_Manager_Style_Coaching",
+   "re_terms": [
+    "Self_Efficacy_cwc"
+   ],
+   "fixed": {
+    "Intercept": {
+     "b": 87.9817788246995,
+     "se": 0.9295312798271895
+    },
+    "Self_Efficacy_cwc": {
+     "b": 3.057877624604238,
+     "se": 0.36972248340210306
+    },
+    "Tenure_Months_gmc": {
+     "b": 0.04547640207474844,
+     "se": 0.00928862913688132
+    },
+    "Training_Hours_gmc": {
+     "b": 0.07300490757987049,
+     "se": 0.03227275740890332
+    },
+    "Gender_Female": {
+     "b": 0.2627386452727431,
+     "se": 0.5104590543200416
+    },
+    "Self_Efficacy_gm": {
+     "b": 4.694672471371552,
+     "se": 1.2687954155212975
+    },
+    "Manager_Style_Coaching": {
+     "b": 5.9664245139427745,
+     "se": 1.0742315749111384
+    },
+    "Location_Rural": {
+     "b": -1.5441308909813545,
+     "se": 1.3801245528640183
+    },
+    "Location_Urban": {
+     "b": 3.489924938191008,
+     "se": 1.2305786960727676
+    },
+    "Market_Potential_c": {
+     "b": 1.7088951719233814,
+     "se": 0.3282738622219449
+    },
+    "Self_Efficacy_cwc_x_Manager_Style_Coaching": {
+     "b": 2.4922194274867424,
+     "se": 0.5256970183066645
+    }
+   },
+   "tau": {
+    "Intercept": 24.698673751978852,
+    "Self_Efficacy_cwc": 0.6437418623663177
+   },
+   "sigma2": 112.20739297823133,
+   "llf_reml": -7116.348187660896,
+   "llf_ml": null
+  },
+  "_comparison": [
+   {
+    "model": "M0",
+    "label": "Null model",
+    "k": 3,
+    "deviance": 14657.933137080347,
+    "AIC": 14663.933137080347,
+    "BIC": 14680.518132380468,
+    "vs": null,
+    "chi2": null,
+    "df": null,
+    "p": null,
+    "test": null,
+    "chi2_ml": null
+   },
+   {
+    "model": "M1",
+    "label": "Level-1 predictors",
+    "k": 7,
+    "deviance": 14350.778467338156,
+    "AIC": 14364.778467338156,
+    "BIC": 14403.476789705106,
+    "vs": "M0",
+    "chi2": 307.1546697421909,
+    "df": 4.0,
+    "p": 3.0999646058239444e-65,
+    "test": "ML deviance, \u03c7\u00b2(4)",
+    "chi2_ml": null
+   },
+   {
+    "model": "M2",
+    "label": "Level-2 predictors",
+    "k": 12,
+    "deviance": 14256.591061080593,
+    "AIC": 14280.591061080593,
+    "BIC": 14346.93104228108,
+    "vs": "M1",
+    "chi2": 94.18740625756254,
+    "df": 5.0,
+    "p": 8.851780985146515e-19,
+    "test": "ML deviance, \u03c7\u00b2(5)",
+    "chi2_ml": null
+   },
+   {
+    "model": "M3",
+    "label": "Random slope(s)",
+    "k": 14,
+    "deviance": 14249.475129449484,
+    "AIC": 14277.475129449484,
+    "BIC": 14354.871774183384,
+    "vs": "M2",
+    "chi2": 7.221380670576764,
+    "df": 2.0,
+    "p": 0.017118603033048244,
+    "test": "REML LR, \u00bd\u03c7\u00b2(1) + \u00bd\u03c7\u00b2(2)",
+    "chi2_ml": 7.115931631109561
+   },
+   {
+    "model": "M4",
+    "label": "Cross-level interaction(s)",
+    "k": 15,
+    "deviance": 14228.850989291119,
+    "AIC": 14258.850989291119,
+    "BIC": 14341.775965791727,
+    "vs": "M3",
+    "chi2": 20.624140158364753,
+    "df": 1.0,
+    "p": 5.58869642251437e-06,
+    "test": "ML deviance, \u03c7\u00b2(1)",
+    "chi2_ml": null
+   }
+  ],
+  "_icc": 0.3021675831345092,
+  "_group": "group_id",
+  "_y": "Target_Achievement"
+ }
+}
