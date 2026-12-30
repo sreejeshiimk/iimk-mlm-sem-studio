@@ -13,7 +13,7 @@ read_job_data <- function() {
 }
 
 write_out <- function(x) {
-  x$warnings <- unique(c(x$warnings, WARN))
+  x$warnings <- I(as.character(unique(c(x$warnings, WARN))))  # always a JSON array, even with one message
   x$`_meta` <- list(R = R.version.string, time = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"))
   writeLines(toJSON(x, auto_unbox = TRUE, digits = NA, na = "null", null = "null", pretty = FALSE, force = TRUE),
              file.path(JOB_DIR, "output.json"), useBytes = TRUE)
