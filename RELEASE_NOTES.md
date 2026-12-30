@@ -1,5 +1,14 @@
 # Release notes
 
+## v2.3.0 — moderated multilevel mediation, assumption checks, publication-ready reports (30 December 2026)
+* Two-level SEM: moderated mediation (index of moderated mediation, conditional indirect effects with labels), totals and contrasts of
+  parallel indirect effects, Monte Carlo CIs that are identical in the Studio and on the website.
+* Every two-level SEM now runs data screening and assumption checks (14 checks with criteria) and a measurement-model step first.
+* Hypotheses linked to parameters; publication-ready APA 7 report in both editions (Word / HTML-PDF).
+* Data tools: centring over clusters, product terms.
+* Konkan Fresh is the software's example case (Studio Home, Multilevel SEM, CFA preset, Advanced page; website Data and Model pages, Cases,
+  Check calculations). Sahya FinServ, the classroom study and Kerala Schools were removed from the software and kept as validation data.
+
 ## v2.2.0 — advanced multilevel models in the Studio (30 December 2026)
 * New page **Advanced: 3 levels & random slopes** (OpenMx, maximum likelihood): three-level models; random intercepts at Levels 2 and 3;
   random slopes of observed predictors at either level; Level-2 and Level-3 predictors of random intercepts and slopes (cross-level

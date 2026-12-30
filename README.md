@@ -14,14 +14,25 @@ explanations can only describe those verified numbers, and are checked against t
 * **Moderated mediation in two-level SEM** (both editions): first-stage moderation with a product term, the **index of moderated
   mediation** and **conditional indirect effects** at chosen moderator values (with labels such as "low workload, −1 SD"); for parallel
   mediators the **total indirect effect** and pairwise **contrasts** are added automatically.
-* **Monte Carlo confidence intervals** for every defined effect (`semTools::monteCarloCI`, 20,000 draws, fixed seed), alongside delta-method CIs.
+* **Monte Carlo confidence intervals** for every defined effect (20,000 draws, fixed seed), alongside delta-method CIs. The draws use the
+  unique symmetric square root of the covariance matrix, so the Studio and the website give identical intervals.
+* **Data screening and assumption checks** and a **measurement-model step** (two-step approach) run with every two-level SEM: 14 checks
+  with criteria (missing data, distributions, outliers, ICC and design effects, reliability, item–total correlations, Level-2 collinearity,
+  measurement fit, convergent and discriminant validity, between-level factor correlations, structural admissibility).
 * **Data tools**: centring a Level-2 variable over clusters (each cluster counted once) and product (interaction) terms, logged as dataset versions.
 * **Hypotheses** linked to the parameters that test them; support is judged from the intervals, never set by hand.
 * **Publication-ready report** (APA 7): Studio → Word; website → HTML/PDF. Method, results write-up, hypothesis tests, and tables of descriptives and
   ICCs, fit, loadings at both levels with within-level ω, structural paths, and indirect/conditional effects with Monte Carlo CIs.
-* **New research case: Konkan Fresh** (`web/case-konkan.html`, `sample_data/konkan_*`): 2,870 associates in 150 stores; leadership → service
+* **Konkan Fresh is now the software's only example case**; older examples were removed from the software and kept as validation data.
+* **Research case: Konkan Fresh** (`web/case-konkan.html`, `sample_data/konkan_*`): 2,870 associates in 150 stores; leadership → service
   climate and psychological safety → customer-oriented behaviour, moderated by workload. Generator: `tools/generate_konkan_data.py`;
   sample report: `tools/make_konkan_sample_report.py`; tests: `tests/test_konkan.py`, `tests/e2e_web_konkan.py`, `tests/e2e_studio_konkan.py`.
+
+## Example case and validation data
+
+The software has one example case, **Konkan Fresh** (`sample_data/konkan_*`, case page `web/case-konkan.html`). Datasets used only to
+validate the engines against lme4 and lavaan (Sahya FinServ, a classroom study, Kerala Schools) are kept in `tests/fixtures/validation/`
+and are not offered in the software.
 
 ## Two editions
 
@@ -72,12 +83,12 @@ Without R, the linear HLM workflow still works; CFA, multilevel SEM, GLMM and sm
   adaptive quadrature) with odds/rate ratios, latent-scale ICC and overdispersion checks.
 * **Multilevel SEM:** two-level CFA/SEM with lavaan (ML/MLR): within- and between-level factors and paths, equal loadings across
   levels, between-level residuals fixed at zero (with reason), contextual and indirect effects, level-specific fit (SRMR within/between),
-  indicator ICCs, admissibility checks; a ready-made teaching model on the Sahya FinServ data.
-* **Advanced: 3 levels & random slopes (server edition, OpenMx):** students in classrooms in schools; random intercepts at Levels 2 and 3;
+  indicator ICCs, admissibility checks, data screening and a measurement-model step; the Konkan Fresh case model.
+* **Advanced: 3 levels & random slopes (server edition, OpenMx):** e.g. associates in stores in regions; random intercepts at Levels 2 and 3;
   random slopes of observed predictors; Level-2/Level-3 predictors of intercepts and slopes (cross-level moderation); latent factors with
   random intercepts at both higher levels; ICCs per level and variance explained; model equations; every observed-variable model is refitted
   in lme4 and the agreement shown; long runs go to the background. Verified: identical likelihoods to lme4 and to an equivalent lavaan model
-  (docs/benchmarks/omx_verification.md). Teaching data: Kerala Schools Learning Study (7,299 students, 300 classrooms, 64 schools; simulated).
+  (docs/benchmarks/omx_verification.md). Example: the Konkan Fresh extension (random slope with cross-level moderation; latent factor with a random intercept).
 * **Results & export:** result registry with provenance (data and specification SHA-256, engine and package versions, time),
   researcher notes, project JSON, combined Word report, reproducible R scripts.
 * **Optional AI:** OpenAI, Anthropic Claude or Google Gemini (configurable model names), off by default, consent and transmission
